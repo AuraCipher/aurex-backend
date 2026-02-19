@@ -1,0 +1,36 @@
+{
+  "name": "aurex",
+  "version": "1.0.0",
+  "description": "Aurex ai is a personal asistant.It's mainaly made on the vision of two things: 1.Javris from Inron Man. 2.I want to manager my all social media accounts , whole mobile only command wihtout touching.  I will just talk with it and do things what i want",
+  "main": "app.ts",
+  "scripts": {
+    "dev": "nodemon server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "keywords": [
+    "AI",
+    "Personal Asistant",
+    "All in one App Manager"
+  ],
+  "author": "Muhammad Hassan Shahid <32200.hassan@gmail.com>",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^25.3.0",
+    "nodemon": "^3.1.11",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  }
+}
