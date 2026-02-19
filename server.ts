@@ -1,19 +1,26 @@
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
+import app from "./src/app";
+import { config } from "./src/config/config";
 
 
-const app = express();
 dotenv.config();
 app.use(cors());
 app.use(express.json());
 
-const PORT = process.env.PORT || 9000;
+const PORT = config.port || 9000;
 
 app.get("/health", (req, res)=>{
     res.json({
         status: "ok",
         message: "Aurex Backend is running perfectly"
+    });
+});
+
+app.get("/", (req, res)=>{
+    res.json({
+        message: "Wellcome to the home page of the Aurex backend."
     });
 });
 
