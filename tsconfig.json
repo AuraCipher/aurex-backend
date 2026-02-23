@@ -10,8 +10,11 @@
     "types": [],
 
     // Import/Export Settings
-    "esModuleInterop": true,              // ← ADD THIS
-    "allowSyntheticDefaultImports": true, // ← ADD THIS (optional but recommended)
+    "esModuleInterop": true,             
+    "allowSyntheticDefaultImports": true, 
+    "experimentalDecorators": true,   
+    "emitDecoratorMetadata": true,    
+    
 
     // Other Outputs
     "sourceMap": true,
@@ -25,7 +28,7 @@
     // Recommended Options
     "strict": true,
     "jsx": "react-jsx",
-    "verbatimModuleSyntax": false,        // ← CHANGE FROM true TO false
+    "verbatimModuleSyntax": false,       
     "isolatedModules": true,
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",

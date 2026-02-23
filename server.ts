@@ -2,6 +2,7 @@ import app from "./src/app";
 import dotenv from "dotenv";
 import { config } from "./src/config/config";
 import { testDatabaseConnection } from "./src/config/database"
+import { initORM } from "./src/utils/mikroOrm";
 
 dotenv.config();
 
@@ -9,6 +10,10 @@ const startServer = async () => {
   try{
     await testDatabaseConnection();
     console.log("Database connection successful");
+
+    const orm = await initORM();
+    app.locals.orm = orm;
+
 
   const PORT = config.port || 9000;
   app.listen(PORT, () => {
