@@ -1,7 +1,7 @@
 import { Router } from "express";
-import dashboardRouter from "./dashboardRouter";    
-import createUserRouter from "./auth/createUser";
-import signInRouter from "./auth/signIn";
+import dashboardRouter from "./v1/dashboardRouter";    
+import createUserRouter from "./v1/auth/createUserRouter";
+import signInRouter from "./v1/auth/signInRouter";
 import healthRouter from "./healthRouter";
 
 const router = Router();

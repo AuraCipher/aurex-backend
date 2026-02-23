@@ -5,7 +5,8 @@ const healthRouter = Router();
 healthRouter.get("/health", (req, res)=>{
     res.json({
         status: "ok",
-        message: "Aurex Backend health Excellent"
+        message: "Aurex Backend health",
+        health: "Excellent"
     });
 });
 
