@@ -5,14 +5,6 @@ import { testDatabaseConnection } from "./src/config/database"
 
 dotenv.config();
 
-app.get("/health", (req, res)=>{
-    res.json({
-        status: "ok",
-        message: "Aurex Backend health Excellent"
-    });
-});
-
-
 const startServer = async () => {
   try{
     await testDatabaseConnection();
