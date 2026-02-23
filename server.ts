@@ -1,15 +1,16 @@
-import express from "express"
+import app from "./src/app";
 import dotenv from "dotenv";
-import cors from "cors";
-import homeRouter from "./src/routes/homeRoute";
 import { config } from "./src/config/config";
 import { testDatabaseConnection } from "./src/config/database"
 
-const app = express();
 dotenv.config();
-app.use(cors());
-app.use(express.json())
-app.use("/", homeRouter)
+
+app.get("/health", (req, res)=>{
+    res.json({
+        status: "ok",
+        message: "Aurex Backend health Excellent"
+    });
+});
 
 
 const startServer = async () => {
@@ -25,7 +26,7 @@ const startServer = async () => {
   }catch (error) {
     console.error("Error starting server:", error); 
     process.exit(1);
-  };
+  }
 };
 
 startServer();
