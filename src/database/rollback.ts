@@ -8,8 +8,8 @@ import * as migration003 from './migrations/003_create_passwords_table';
 
 const migrations: Record<string, any> = {
   [migration001.name]: migration001,
-  [migration002.name]: migration002,
-  [migration003.name]: migration003,
+  //[migration002.name]: migration002,
+  //[migration003.name]: migration003,
 };
 
 async function rollback() {
