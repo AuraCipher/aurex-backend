@@ -1,23 +1,30 @@
 import { Request, Response, NextFunction } from "express";
+import { pool } from "../config/database";
 import bcrypt from "bcryptjs";
-// import { User } from "../models/User";
 
 const createUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { username, email, password } = req.body;
-    // Example: create user logic here
+    //when body reaches, it already passed through validator dbcheck middlewares
+    const { first_name, last_name, username, email, password } = req.body;
 
     // Hash the password
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Create and save user
-
+    const result = await pool.query(
+      `
+      INSERT INTO users(first_name, last_name, username,email,password_hash)
+      VALUES($1,$2,$3,$4,$5)
+      RETURNING id, username, email, created_at`, [first_name, last_name, username, email, hashedPassword]
+    );
+    const newUser = result.rows[0];
     res.status(201).json({
       success: true,
       message: "User created successfully",
       data: {
-        username,
-        email,
+        id: newUser.id,
+        username: newUser.username,
+        email: newUser.email,
+        createdAt: newUser.created_at,
       },
     });
   } catch (error) {

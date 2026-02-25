@@ -1,14 +1,14 @@
 import { Router } from "express";
 import { createUser } from "../../../controllers/createUserController";
-import { registerValidator } from "../../../middlewares/authValidatorMiddleware";
-import { validateRequest } from "../../../middlewares/validateRequestMiddleWare";
-import { checkUserUnique } from "../../../middlewares/dbCheckMiddleWare"
+import { registerValidator } from "../../../middlewares/auth/authValidatorMiddleware";
+import { validateRequest } from "../../../middlewares/auth/validateRequestMiddleWare";
+import { checkUserUnique } from "../../../middlewares/auth/dbCheckMiddleWare"
 
 const createUserRouter = Router();
 
-createUserRouter.get(
+createUserRouter.post(
     "/createUser", 
-    registerValidator("email", "username", "password", "confirmPassword"),
+    registerValidator(),
     validateRequest,
     checkUserUnique,
     createUser);
