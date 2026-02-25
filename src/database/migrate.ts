@@ -1,0 +1,61 @@
+import { pool } from '../config/database';
+import {
+  createMigrationTable,
+  isMigrationExecuted,
+  recordMigration,
+} from './migration-tracker';
+
+// Import all migrations
+import * as migration001 from './migrations/001_create_users_table';
+import * as migration002 from './migrations/002_create_notes_table';
+import * as migration003 from './migrations/003_create_passwords_table';
+
+// List of migrations in order
+const migrations = [
+  migration001,
+  migration002,
+  migration003,
+];
+
+async function runMigrations() {
+  try {
+    console.log('🚀 Starting database migrations...\n');
+
+    // Create migrations tracking table
+    await createMigrationTable(pool);
+
+    let ranCount = 0;
+    let skippedCount = 0;
+
+    // Run each migration
+    for (const migration of migrations) {
+      const alreadyRan = await isMigrationExecuted(pool, migration.name);
+
+      if (alreadyRan) {
+        console.log(`⏭️  Skipping ${migration.name} (already executed)`);
+        skippedCount++;
+        continue;
+      }
+
+      console.log(`▶️  Running ${migration.name}...`);
+      await migration.up(pool);
+      await recordMigration(pool, migration.name);
+      ranCount++;
+      console.log('');
+    }
+
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log(`🎉 Migration complete!`);
+    console.log(`   Ran: ${ranCount} migrations`);
+    console.log(`   Skipped: ${skippedCount} migrations`);
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+
+    process.exit(0);
+  } catch (error) {
+    console.error('\n❌ Migration failed:', error);
+    process.exit(1);
+  }
+}
+
+// Run migrations
+runMigrations();
