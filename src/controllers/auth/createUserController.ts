@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { pool } from "../config/database";
+import { pool } from "../../config/database";
 import bcrypt from "bcryptjs";
 
 const createUser = async (req: Request, res: Response, next: NextFunction) => {

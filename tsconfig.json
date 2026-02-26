@@ -7,7 +7,11 @@
     // Environment Settings
     "module": "commonjs",
     "target": "es2020",
-    "types": [],
+    "types": ["node","express"],
+
+    //Type declaration
+      "typeRoots": ["./src/types", "./node_modules/@types"],   
+
 
     // Import/Export Settings
     "esModuleInterop": true,             
