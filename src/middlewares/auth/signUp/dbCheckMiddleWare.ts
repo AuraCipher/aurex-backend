@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { pool } from "../../config/database";
+import { pool } from "../../../config/database";
 import createHttpError from "http-errors";
 
 export const checkUserUnique = async (

@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import createHttpError from "http-errors";
-import { config } from "../../config/config";
+import { config } from "../../../config/config";
 
 const jwtTokenVerifier = (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
