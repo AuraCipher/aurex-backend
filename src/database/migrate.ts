@@ -9,12 +9,20 @@ import {
 import * as migration001 from './migrations/001_create_users_table';
 import * as migration002 from './migrations/002_create_notes_table';
 import * as migration003 from './migrations/003_create_passwords_table';
+import * as migration004 from './migrations/004_create_conversations';
+import * as migration005 from './migrations/005_create_messages';
+import * as migration006 from './migrations/006_create_user_memory';
+import * as migration007 from './migrations/007_create_memory_embeddings';
 
 // List of migrations in order
 const migrations = [
   migration001,
   migration002,
   migration003,
+  migration004,
+  migration005,
+  migration006,
+  migration007,
 ];
 
 async function runMigrations() {

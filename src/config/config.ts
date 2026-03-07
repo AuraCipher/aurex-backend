@@ -19,6 +19,8 @@ const _config = {
   cors_origin: process.env.CORS_ORIGIN || "http://localhost:3000",
   // 32-byte hex key for AES-256-GCM encryption in the vault/password manager
   vault_encryption_key: getRequiredEnv("VAULT_ENCRYPTION_KEY"),
+  // FastAPI AI service URL — the gateway proxies chat requests here
+  ai_service_url: getRequiredEnv("AI_SERVICE_URL"),
 };
 
 export const config = Object.freeze(_config);
