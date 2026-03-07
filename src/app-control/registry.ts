@@ -1,0 +1,51 @@
+// Maps each supported app to its control method.
+// When MOLT receives "open whatsapp" or "send message on telegram",
+// this registry tells us HOW to control that app.
+//
+// - adb: Android Debug Bridge — for apps on the user's phone
+// - api: Direct API integration — for services with official APIs
+// - selenium: Browser automation — for desktop web apps
+
+export type ControlMethod = "adb" | "api" | "selenium";
+
+interface AppEntry {
+  method: ControlMethod;
+}
+
+// Central registry — add new apps here as MOLT learns to control them.
+// Each entry maps an app name to the method used to control it.
+const appRegistry: Record<string, AppEntry> = {
+  whatsapp: { method: "adb" },
+  instagram: { method: "adb" },
+  snapchat: { method: "adb" },
+  facebook: { method: "adb" },
+  youtube: { method: "adb" },
+  linkedin: { method: "adb" },
+  telegram: { method: "api" },
+  discord: { method: "api" },
+  pubg: { method: "adb" },
+  clash_of_clans: { method: "adb" },
+};
+
+// Returns the control method for a given app, or null if unsupported
+const getControlMethod = (appName: string): ControlMethod | null => {
+  const entry = appRegistry[appName.toLowerCase()];
+  return entry?.method ?? null;
+};
+
+// Returns all supported app names — used by the /supported-apps endpoint
+const getSupportedApps = (): string[] => {
+  return Object.keys(appRegistry);
+};
+
+// Returns the full registry with methods — lets the client show
+// which method each app uses (useful for UI badges like "ADB" / "API")
+const getRegistryDetails = (): Record<string, ControlMethod> => {
+  const details: Record<string, ControlMethod> = {};
+  for (const [app, entry] of Object.entries(appRegistry)) {
+    details[app] = entry.method;
+  }
+  return details;
+};
+
+export { getControlMethod, getSupportedApps, getRegistryDetails };
