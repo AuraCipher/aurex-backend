@@ -21,3 +21,30 @@ export const registerLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// General API limiter for authenticated CRUD routes (notes, thinkbox, etc.)
+// 100 requests per minute per IP — generous enough for normal use,
+// tight enough to slow down scraping or abuse
+export const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 100,
+  message: {
+    success: false,
+    message: "Too many requests. Please slow down.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Stricter limiter for vault/password operations — sensitive data deserves
+// tighter throttling to slow down brute-force or scraping attempts
+export const vaultLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 30,
+  message: {
+    success: false,
+    message: "Too many vault requests. Please try again in 5 minutes.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});

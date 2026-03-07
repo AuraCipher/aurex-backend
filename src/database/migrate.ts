@@ -13,8 +13,8 @@ import * as migration003 from './migrations/003_create_passwords_table';
 // List of migrations in order
 const migrations = [
   migration001,
-  //migration002,
-  //migration003,
+  migration002,
+  migration003,
 ];
 
 async function runMigrations() {

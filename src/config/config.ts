@@ -17,6 +17,8 @@ const _config = {
   jwt_secret: getRequiredEnv("JWT_SECRET"),
   cookie_secret: process.env.COOKIE_SECRET,
   cors_origin: process.env.CORS_ORIGIN || "http://localhost:3000",
+  // 32-byte hex key for AES-256-GCM encryption in the vault/password manager
+  vault_encryption_key: getRequiredEnv("VAULT_ENCRYPTION_KEY"),
 };
 
 export const config = Object.freeze(_config);
