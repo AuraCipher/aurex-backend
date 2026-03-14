@@ -1,59 +1,23 @@
 import { Request, Response, NextFunction } from "express";
-import { z } from "zod";
+import { pool } from "../../config/database";
 import { config } from "../../config/config";
-
-// ── Validation schema ───────────────────────────────────────
-
-const chatMessageSchema = z.object({
-  message: z
-    .string({ error: "message is required" })
-    .trim()
-    .min(1, "Message cannot be empty")
-    .max(2000, "Message cannot exceed 2000 characters"),
-  conversation_id: z
-    .number()
-    .int("conversation_id must be an integer")
-    .positive("conversation_id must be positive")
-    .optional(),
-});
+import createHttpError from "http-errors";
 
 // ── Types for the FastAPI response ──────────────────────────
 
 interface AiServiceResponse {
   response: string;
+  model: string;
+  provider: string;
   tool_used: string | null;
 }
 
 interface AiHealthResponse {
   status: string;
-  model: string | null;
+  model: string;
 }
 
-// ── Validation middleware ───────────────────────────────────
-
-const validateChatMessage = (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void => {
-  const result = chatMessageSchema.safeParse(req.body);
-
-  if (!result.success) {
-    const errors = result.error.issues.map((issue) => ({
-      field: issue.path.join("."),
-      message: issue.message,
-    }));
-
-    res.status(400).json({ success: false, errors });
-    return;
-  }
-
-  // Replace body with parsed+trimmed data
-  req.body = result.data;
-  next();
-};
-
-// ── POST /chat — proxy message to FastAPI ───────────────────
+// ── POST /chat — save message, pass history to FastAPI, save response ──
 
 const sendMessage = async (
   req: Request,
@@ -61,56 +25,126 @@ const sendMessage = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const userId = req.userId!;
     const { message, conversation_id } = req.body;
+    const userId = req.userId;
 
-    // Forward the message to the FastAPI AI service with a 30-second timeout.
-    // AbortController ensures we don't hang forever if inference is slow.
-    const abortController = new AbortController();
-    const timeout = setTimeout(() => abortController.abort(), 30_000);
+    if (!message || message.trim().length === 0) {
+      return next(createHttpError(400, "Message cannot be empty"));
+    }
+
+    if (message.length > 4000) {
+      return next(createHttpError(400, "Message too long"));
+    }
+
+    // Validate conversation belongs to user if provided
+    let convId = conversation_id;
+    if (convId) {
+      // SQL: verify ownership — IDOR prevention
+      const ownerCheck = await pool.query(
+        `SELECT id FROM conversations WHERE id = $1 AND user_id = $2`,
+        [convId, userId]
+      );
+      if (ownerCheck.rows.length === 0) {
+        return next(createHttpError(404, "Conversation not found"));
+      }
+    } else {
+      // SQL: create a new conversation if none provided
+      const newConv = await pool.query(
+        `INSERT INTO conversations (user_id, title, created_at, updated_at)
+         VALUES ($1, $2, NOW(), NOW())
+         RETURNING id`,
+        [userId, (message as string).substring(0, 50)]
+      );
+      convId = newConv.rows[0].id;
+    }
+
+    // SQL: save user message to DB
+    await pool.query(
+      `INSERT INTO messages (conversation_id, user_id, role, content, created_at)
+       VALUES ($1, $2, 'user', $3, NOW())`,
+      [convId, userId, (message as string).trim()]
+    );
+
+    // SQL: fetch last 20 messages for context (the user message we just inserted
+    // will be the newest — we grab 21 so we can exclude it and send the prior 20)
+    const historyResult = await pool.query(
+      `SELECT role, content FROM messages
+       WHERE conversation_id = $1
+       ORDER BY created_at DESC
+       LIMIT 21`,
+      [convId]
+    );
+    // Reverse to chronological order, then drop the last item (our just-inserted message)
+    const history = historyResult.rows.reverse().slice(0, -1);
+
+    // SQL: fetch user memory facts to inject into AI context
+    const memoryResult = await pool.query(
+      `SELECT key, value, confidence
+       FROM user_memory
+       WHERE user_id = $1
+         AND confidence >= 0.7
+       ORDER BY confidence DESC
+       LIMIT 20`,
+      [userId]
+    );
+    const userFacts = memoryResult.rows;
+
+    // Call FastAPI AI service with message + history + user facts
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+
+    let aiResponse: AiServiceResponse;
 
     try {
-      const fetchResponse = await fetch(`${config.ai_service_url}/chat/`, {
+      const response = await fetch(`${config.ai_service_url}/chat/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message,
+          message: (message as string).trim(),
+          conversation_history: history,
+          user_facts: userFacts,
           user_id: userId,
-          conversation_id: conversation_id ?? null,
+          conversation_id: convId,
         }),
-        signal: abortController.signal,
+        signal: controller.signal,
       });
 
       clearTimeout(timeout);
 
-      if (!fetchResponse.ok) {
-        // FastAPI returned an error status — don't expose internals to client
-        res.status(503).json({
-          success: false,
-          error: "AI service unavailable. Try again shortly.",
-        });
-        return;
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`AI service error ${response.status}: ${errorText}`);
       }
 
-      const data = (await fetchResponse.json()) as AiServiceResponse;
-
-      res.status(200).json({
-        success: true,
-        data: {
-          response: data.response,
-          tool_used: data.tool_used ?? null,
-        },
-      });
-    } catch (fetchError) {
+      aiResponse = (await response.json()) as AiServiceResponse;
+    } catch (fetchError: unknown) {
       clearTimeout(timeout);
-
-      // Network error, timeout, or connection refused — FastAPI is down
-      // Return 503 gracefully instead of crashing the Express server
-      res.status(503).json({
-        success: false,
-        error: "AI service unavailable. Try again shortly.",
-      });
+      if (fetchError instanceof Error && fetchError.name === "AbortError") {
+        return next(createHttpError(503, "AI service timeout"));
+      }
+      return next(createHttpError(503, "AI service unavailable"));
     }
+
+    // SQL: save assistant response to DB
+    await pool.query(
+      `INSERT INTO messages (conversation_id, user_id, role, content, tool_used, created_at)
+       VALUES ($1, $2, 'assistant', $3, $4, NOW())`,
+      [convId, userId, aiResponse.response, aiResponse.tool_used || null]
+    );
+
+    // SQL: update conversation updated_at timestamp
+    await pool.query(
+      `UPDATE conversations SET updated_at = NOW() WHERE id = $1`,
+      [convId]
+    );
+
+    res.status(200).json({
+      success: true,
+      response: aiResponse.response,
+      tool_used: aiResponse.tool_used || null,
+      conversation_id: convId,
+      model: aiResponse.model,
+    });
   } catch (error) {
     next(error);
   }
@@ -127,12 +161,12 @@ const healthCheck = async (
     // Ping FastAPI health endpoint with a short timeout (5s).
     // This is a public endpoint — no JWT required — so Flutter can
     // show "AI offline" in the UI before the user even logs in.
-    const abortController = new AbortController();
-    const timeout = setTimeout(() => abortController.abort(), 5_000);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5_000);
 
     try {
       const fetchResponse = await fetch(`${config.ai_service_url}/health`, {
-        signal: abortController.signal,
+        signal: controller.signal,
       });
 
       clearTimeout(timeout);
@@ -148,7 +182,6 @@ const healthCheck = async (
           },
         });
       } else {
-        // FastAPI is running but returned an error
         res.status(200).json({
           success: true,
           data: {
@@ -177,4 +210,4 @@ const healthCheck = async (
   }
 };
 
-export { validateChatMessage, sendMessage, healthCheck };
+export { sendMessage, healthCheck };
