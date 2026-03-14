@@ -110,7 +110,7 @@ const execute = async (
   }
 };
 
-// ── GET /supported-apps — list all apps MOLT can control ────
+// ── GET /supported-apps — list all apps Aurex can control ────
 
 const supportedApps = (
   _req: Request,

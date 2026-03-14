@@ -70,7 +70,7 @@ const sendMessage = async (
     const timeout = setTimeout(() => abortController.abort(), 30_000);
 
     try {
-      const fetchResponse = await fetch(`${config.ai_service_url}/chat`, {
+      const fetchResponse = await fetch(`${config.ai_service_url}/chat/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -5,9 +5,9 @@ export const name = '006_create_user_memory';
 export async function up(pool: Pool): Promise<void> {
   console.log('📊 Creating user_memory table...');
 
-  // Procedural memory — persistent facts MOLT knows about the user.
+  // Procedural memory — persistent facts Aurex knows about the user.
   // Each row is a key-value pair in a category. Confidence tracks how
-  // sure MOLT is (1.0 = user explicitly stated it, lower = inferred).
+  // sure Aurex is (1.0 = user explicitly stated it, lower = inferred).
   // UNIQUE on (user_id, key) ensures one value per fact per user —
   // updating a fact overwrites the old row, never duplicates it.
   await pool.query(`

@@ -1,5 +1,5 @@
 // Maps each supported app to its control method.
-// When MOLT receives "open whatsapp" or "send message on telegram",
+// When Aurex receives "open whatsapp" or "send message on telegram",
 // this registry tells us HOW to control that app.
 //
 // - adb: Android Debug Bridge — for apps on the user's phone
@@ -12,7 +12,7 @@ interface AppEntry {
   method: ControlMethod;
 }
 
-// Central registry — add new apps here as MOLT learns to control them.
+// Central registry — add new apps here as Aurex learns to control them.
 // Each entry maps an app name to the method used to control it.
 const appRegistry: Record<string, AppEntry> = {
   whatsapp: { method: "adb" },

@@ -5,7 +5,7 @@ export const name = '004_create_conversations';
 export async function up(pool: Pool): Promise<void> {
   console.log('📊 Creating conversations table...');
 
-  // Stores each conversation session between a user and MOLT.
+  // Stores each conversation session between a user and Aurex.
   // Every chat session gets its own row so we can list, resume, and title them.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS conversations (

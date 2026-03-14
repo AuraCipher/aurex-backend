@@ -6,8 +6,8 @@ export async function up(pool: Pool): Promise<void> {
   console.log('📊 Creating messages table...');
 
   // Stores every message in a conversation. role distinguishes who sent it:
-  // 'user' = Hasan, 'assistant' = MOLT, 'system' = internal prompts.
-  // tool_used tracks which MOLT tool was invoked for that response (if any).
+  // 'user' = Hasan, 'assistant' = Aurex, 'system' = internal prompts.
+  // tool_used tracks which Aurex tool was invoked for that response (if any).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS messages (
       id SERIAL PRIMARY KEY,
