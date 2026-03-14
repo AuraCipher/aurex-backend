@@ -5,8 +5,8 @@ import createHttpError from "http-errors";
 const getMe = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const query = `
-      SELECT id, username, email, first_name, last_name, created_at 
-      FROM users 
+      SELECT id, username, email, first_name, last_name, created_at, first_login_completed, voice_registered
+      FROM users
       WHERE id = $1
     `;
 

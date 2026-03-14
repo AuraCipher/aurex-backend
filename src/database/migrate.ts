@@ -13,6 +13,8 @@ import * as migration004 from './migrations/004_create_conversations';
 import * as migration005 from './migrations/005_create_messages';
 import * as migration006 from './migrations/006_create_user_memory';
 import * as migration007 from './migrations/007_create_memory_embeddings';
+import * as migration008 from './migrations/008_voice_registration';
+import * as migration009 from './migrations/009_app_sessions';
 
 // List of migrations in order
 const migrations = [
@@ -23,6 +25,8 @@ const migrations = [
   migration005,
   migration006,
   migration007,
+  migration008,
+  migration009,
 ];
 
 async function runMigrations() {

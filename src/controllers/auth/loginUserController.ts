@@ -9,7 +9,7 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { email, password } = req.body;
 
-    const query = `SELECT id, username, email, password_hash FROM users WHERE email = $1`;
+    const query = `SELECT id, username, email, password_hash, first_login_completed, voice_registered FROM users WHERE email = $1`;
 
     const result = await pool.query(query, [email]);
     const user = result.rows[0];
@@ -35,6 +35,8 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
         id: user.id,
         username: user.username,
         email: user.email,
+        first_login_completed: user.first_login_completed,
+        voice_registered: user.voice_registered,
       },
     });
   } catch (error) {

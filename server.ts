@@ -11,9 +11,15 @@ const startServer = async () => {
 
   const PORT = config.port || 9000;
   app.listen(PORT, () => {
-    console.log("Starting Aurex Server..............")
-    console.log(`Server running on http://localhost:${PORT}`);
-    console.log("The server is currently in ", config.nodeEnv,"mode.");
+    console.log('');
+    console.log('╔══════════════════════════════════════╗');
+    console.log('║       AUREX BACKEND — RUNNING        ║');
+    console.log(`║       Port: ${PORT}                       ║`);
+    console.log(`║       Mode: ${config.nodeEnv || 'development'}                ║`);
+    console.log('╚══════════════════════════════════════╝');
+    console.log('');
+    console.log('📡 Listening for requests...');
+    console.log('');
   });
   }catch (error) {
     console.error("Error starting server:", error); 
