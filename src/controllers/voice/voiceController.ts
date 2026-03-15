@@ -26,7 +26,7 @@ const registerVoice = async (
 
     // Forward audio to FastAPI /voice/register using native FormData + Blob
     const form = new FormData();
-    const audioBlob = new Blob([file.buffer], { type: file.mimetype || "audio/wav" });
+    const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
     form.append("audio", audioBlob, file.originalname || "recording.wav");
     form.append("passphrase", passphrase.trim());
 
@@ -125,7 +125,7 @@ const verifyVoice = async (
 
     // Forward audio + stored embedding to FastAPI /voice/verify using native FormData
     const form = new FormData();
-    const audioBlob = new Blob([file.buffer], { type: file.mimetype || "audio/wav" });
+    const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
     form.append("audio", audioBlob, file.originalname || "verify.wav");
     // Send stored embedding as base64 so FastAPI can decode and compare
     form.append("stored_embedding_b64", storedEmbedding.toString("base64"));
