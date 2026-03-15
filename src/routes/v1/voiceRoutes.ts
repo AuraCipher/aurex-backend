@@ -1,0 +1,61 @@
+import { Router } from "express";
+import multer from "multer";
+import { jwtTokenVerifier } from "../../middlewares/auth/signIn/jwtTokenVerifierMiddleware";
+import {
+  registerVoice,
+  verifyVoice,
+  resetVoice,
+} from "../../controllers/voice/voiceController";
+
+const voiceRouter = Router();
+
+// Multer config — store audio in memory buffer for forwarding to FastAPI
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10 MB max audio file
+  },
+  fileFilter: (_req, file, cb) => {
+    // Accept common audio MIME types
+    const allowedMimes = [
+      "audio/wav",
+      "audio/wave",
+      "audio/x-wav",
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/aac",
+      "audio/ogg",
+      "audio/webm",
+      "audio/x-m4a",
+      "audio/m4a",
+    ];
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error(`Unsupported audio format: ${file.mimetype}`));
+    }
+  },
+});
+
+// POST /api/v1/voice/register — register voiceprint + passphrase
+// Expects multipart form: audio (file) + passphrase (text)
+voiceRouter.post(
+  "/register",
+  jwtTokenVerifier,
+  upload.single("audio"),
+  registerVoice
+);
+
+// POST /api/v1/voice/verify — verify voice against stored embedding
+// Expects multipart form: audio (file)
+voiceRouter.post(
+  "/verify",
+  jwtTokenVerifier,
+  upload.single("audio"),
+  verifyVoice
+);
+
+// DELETE /api/v1/voice/reset — delete stored voiceprint
+voiceRouter.delete("/reset", jwtTokenVerifier, resetVoice);
+
+export default voiceRouter;

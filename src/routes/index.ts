@@ -7,6 +7,7 @@ import notesRouter from "./v1/notesRoutes";
 import vaultRouter from "./v1/vaultRoutes";
 import chatRouter from "./v1/chatRoutes";
 import appControlRouter from "./v1/appControlRoutes";
+import voiceRouter from "./v1/voiceRoutes";
 import healthRouter from "./healthRouter";
 
 const router = Router();
@@ -19,6 +20,7 @@ router.use("/api/v1/notes", notesRouter)
 router.use("/api/v1/vault", vaultRouter)
 router.use("/api/v1/chat", chatRouter)
 router.use("/api/v1/app-control", appControlRouter)
+router.use("/api/v1/voice", voiceRouter)
 router.use("/", healthRouter)
 
 export default router;
