@@ -9,24 +9,70 @@ import globalErrorHandler from "./middlewares/globalErrorHandler";
 const app = express();
 app.use(express.json());
 
-// Log all HTTP requests in development
-if (process.env.NODE_ENV !== 'production') {
-  app.use(morgan('dev'));
-}
+// ── DEVELOPMENT LOGGING ──────────────────────────────────────
+if (config.nodeEnv !== "production") {
+  // 1. Detailed Morgan log (includes response time, status, bytes)
+  app.use(morgan("dev"));
 
-// Log request bodies in development (sanitize sensitive fields)
-if (process.env.NODE_ENV !== 'production') {
+  // 2. Custom middleware to log Request Body/Query/Params + Response Body
   app.use((req: Request, res: Response, next: NextFunction) => {
+    // ---- LOG REQUEST ----
+    console.log(`\n================= INCOMING REQUEST =================`);
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
+    console.log(`Headers:`, JSON.stringify(req.headers, null, 2));
+
+    if (Object.keys(req.query).length > 0) {
+      console.log(`Query:`, JSON.stringify(req.query, null, 2));
+    }
+
+    if (Object.keys(req.params).length > 0) {
+      console.log(`Params:`, JSON.stringify(req.params, null, 2));
+    }
+
     if (req.body && Object.keys(req.body).length > 0) {
       const sanitized = { ...req.body };
-      if (sanitized.password) sanitized.password = '[REDACTED]';
-      if (sanitized.confirmPassword) sanitized.confirmPassword = '[REDACTED]';
-      if (sanitized.token) sanitized.token = '[REDACTED]';
-      console.log(`📥 ${req.method} ${req.path} body:`, JSON.stringify(sanitized));
+      // Redact sensitive keys
+      const sensitiveKeys = ["password", "confirmPassword", "token", "passphrase"];
+      for (const key of sensitiveKeys) {
+        if (sanitized[key]) sanitized[key] = "[REDACTED]";
+      }
+      // Truncate giant base64 strings if any
+      for (const key of Object.keys(sanitized)) {
+        if (typeof sanitized[key] === "string" && sanitized[key].length > 500) {
+          sanitized[key] = `[TRUNCATED STRING length: ${sanitized[key].length}]`;
+        }
+      }
+      console.log(`Body:`, JSON.stringify(sanitized, null, 2));
     }
+
+    // ---- LOG RESPONSE ----
+    // We override res.send and res.json to capture the outgoing body
+    const originalSend = res.send;
+    const originalJson = res.json;
+
+    res.send = function (body) {
+      console.log(`\n----------------- OUTGOING RESPONSE ----------------`);
+      console.log(`Status: ${res.statusCode}`);
+      console.log(`Body (res.send):`, body);
+      console.log(`====================================================\n`);
+      return originalSend.call(this, body);
+    };
+
+    res.json = function (body) {
+      console.log(`\n----------------- OUTGOING RESPONSE ----------------`);
+      console.log(`Status: ${res.statusCode}`);
+      const sanitized = { ...body };
+      if (sanitized.token) sanitized.token = "[REDACTED]";
+      if (sanitized.embedding_bytes) sanitized.embedding_bytes = "[TRUNCATED BASE64]";
+      console.log(`Body (res.json):`, JSON.stringify(sanitized, null, 2));
+      console.log(`====================================================\n`);
+      return originalJson.call(this, body);
+    };
+
     next();
   });
 }
+// ─────────────────────────────────────────────────────────────
 
 app.use(helmet());
 
