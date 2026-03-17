@@ -16,6 +16,8 @@ import * as migration007 from './migrations/007_create_memory_embeddings';
 import * as migration008 from './migrations/008_voice_registration';
 import * as migration009 from './migrations/009_app_sessions';
 import * as migration010 from './migrations/010_voice_embedding_bytes';
+import * as migration011 from './migrations/011_add_profile_fields_to_users';
+import * as migration012 from './migrations/012_update_passwords_table';
 
 // List of migrations in order
 const migrations = [
@@ -29,6 +31,8 @@ const migrations = [
   migration008,
   migration009,
   migration010,
+  migration011,
+  migration012,
 ];
 
 async function runMigrations() {
