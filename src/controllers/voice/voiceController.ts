@@ -186,6 +186,15 @@ const verifyVoice = async (
       return next(createHttpError(503, `AI service unavailable: ${fetchError}`));
     }
 
+    // Log this attempt
+    await pool.query(
+      `INSERT INTO voice_attempts (user_id, success, voice_score, passphrase_score, transcription)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [userId, aiResult.verified, aiResult.voice_score, aiResult.passphrase_score, aiResult.transcription]
+    ).catch((err) => {
+      console.error("Failed to log voice attempt:", err);
+    });
+
     res.status(200).json({
       success: true,
       verified: aiResult.verified,
@@ -225,6 +234,97 @@ const resetVoice = async (
       success: true,
       message: "Voice data deleted successfully",
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const toggleVoiceLock = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId;
+    const { enabled } = req.body; // boolean
+
+    if (typeof enabled !== 'boolean') {
+      res.status(400).json({ success: false, message: 'enabled must be a boolean' });
+      return;
+    }
+
+    await pool.query(
+      'UPDATE users SET voice_lock_enabled = $1 WHERE id = $2',
+      [enabled, userId]
+    );
+
+    res.json({
+      success: true,
+      voice_lock_enabled: enabled,
+      message: `Voice lock ${enabled ? 'enabled' : 'disabled'} successfully`,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getVoiceHistory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId;
+    // Return last 20 verify attempts
+    let attempts: any[] = [];
+    try {
+      const result = await pool.query(
+        `SELECT attempted_at, success, voice_score, passphrase_score, transcription
+         FROM voice_attempts
+         WHERE user_id = $1
+         ORDER BY attempted_at DESC
+         LIMIT 20`,
+        [userId]
+      );
+      attempts = result.rows;
+    } catch {
+      // Table might not exist yet, return empty
+      attempts = [];
+    }
+    res.json({ success: true, attempts });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const changePassphrase = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId;
+    const { passphrase, confirm_passphrase } = req.body;
+
+    if (!passphrase || passphrase.trim().length < 5) {
+      res.status(400).json({ success: false, message: 'Passphrase must be at least 5 characters' });
+      return;
+    }
+
+    if (passphrase !== confirm_passphrase) {
+      res.status(400).json({ success: false, message: 'Passphrases do not match' });
+      return;
+    }
+
+    // Check user has voice registered
+    const userResult = await pool.query(
+      'SELECT voice_registered FROM users WHERE id = $1',
+      [userId]
+    );
+
+    if (!userResult.rows[0]?.voice_registered) {
+      res.status(400).json({ success: false, message: 'No voice registered. Register your voice first.' });
+      return;
+    }
+
+    // Update only the passphrase text — keep existing embedding
+    await pool.query(
+      `UPDATE users SET
+        voice_passphrase = $1,
+        voice_passphrase_text = $2
+       WHERE id = $3`,
+      [passphrase.trim(), passphrase.trim(), userId]
+    );
+
+    res.json({ success: true, message: 'Passphrase updated successfully' });
   } catch (error) {
     next(error);
   }

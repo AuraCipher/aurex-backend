@@ -5,6 +5,9 @@ import {
   registerVoice,
   verifyVoice,
   resetVoice,
+  toggleVoiceLock,
+  getVoiceHistory,
+  changePassphrase,
 } from "../../controllers/voice/voiceController";
 
 const voiceRouter = Router();
@@ -61,5 +64,14 @@ voiceRouter.post(
 
 // DELETE /api/v1/voice/reset — delete stored voiceprint
 voiceRouter.delete("/reset", jwtTokenVerifier, resetVoice);
+
+// POST /api/v1/voice/toggle-lock — enable or disable voice verification
+voiceRouter.post("/toggle-lock", jwtTokenVerifier, toggleVoiceLock);
+
+// GET /api/v1/voice/history — get last 20 voice verification attempts
+voiceRouter.get("/history", jwtTokenVerifier, getVoiceHistory);
+
+// PATCH /api/v1/voice/passphrase — update voice passphrase text
+voiceRouter.patch("/passphrase", jwtTokenVerifier, changePassphrase);
 
 export default voiceRouter;
