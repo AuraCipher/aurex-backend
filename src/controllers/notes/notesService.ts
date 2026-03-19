@@ -9,8 +9,8 @@ const createNote = async (
 ): Promise<NoteRow> => {
   // INSERT a new note tied to the authenticated user
   const query = `
-    INSERT INTO notes (user_id, title, content, tags)
-    VALUES ($1, $2, $3, $4)
+    INSERT INTO notes (user_id, title, content, tags, folder, category)
+    VALUES ($1, $2, $3, $4, $5, $6)
     RETURNING *
   `;
 
@@ -19,6 +19,8 @@ const createNote = async (
     input.title,
     input.content ?? null,
     input.tags ?? [],
+    input.folder ?? 'General',
+    input.category ?? 'Note',
   ]);
 
   return result.rows[0]!;
@@ -81,6 +83,14 @@ const updateNote = async (
   if (input.is_pinned !== undefined) {
     setClauses.push(`is_pinned = $${paramIndex++}`);
     values.push(input.is_pinned);
+  }
+  if (input.folder !== undefined) {
+    setClauses.push(`folder = $${paramIndex++}`);
+    values.push(input.folder);
+  }
+  if (input.category !== undefined) {
+    setClauses.push(`category = $${paramIndex++}`);
+    values.push(input.category);
   }
 
   // Always bump updated_at when any field changes

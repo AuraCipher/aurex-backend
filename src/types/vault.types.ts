@@ -12,6 +12,7 @@ export interface VaultRow {
   folder: string;
   category: string;
   notes: string | null;
+  vault_id: number | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -26,6 +27,7 @@ export interface VaultListItem {
   site_url: string | null;
   folder: string;
   category: string;
+  vault_id: number | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -42,6 +44,7 @@ export interface CreateVaultInput {
   folder?: string;
   category?: string;
   notes?: string;
+  vault_id?: number;
 }
 
 // Data allowed when updating a vault entry
@@ -56,4 +59,5 @@ export interface UpdateVaultInput {
   folder?: string;
   category?: string;
   notes?: string;
+  vault_id?: number;
 }

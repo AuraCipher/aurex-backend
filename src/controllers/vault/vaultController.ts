@@ -19,7 +19,7 @@ const create = async (
 ): Promise<void> => {
   try {
     const userId = req.userId!;
-    const { site_name, username, vault_username, vault_email, password, confirm_password, site_url, folder, category, notes } = req.body;
+    const { site_name, username, vault_username, vault_email, password, confirm_password, site_url, folder, category, notes, vault_id } = req.body;
 
     const entryFromDb = await createEntry(userId, {
       site_name,
@@ -32,6 +32,7 @@ const create = async (
       folder,
       category,
       notes,
+      vault_id,
     });
 
     // Strip encrypted_password from the response — never expose cipher text
@@ -55,9 +56,10 @@ const getAll = async (
 ): Promise<void> => {
   try {
     const userId = req.userId!;
+    const vaultId = req.query.vault_id ? Number(req.query.vault_id) : undefined;
 
     // Service already SELECTs only safe columns — no encrypted_password
-    const entriesFromDb = await getAllEntries(userId);
+    const entriesFromDb = await getAllEntries(userId, vaultId);
 
     res.status(200).json({
       success: true,
@@ -113,7 +115,7 @@ const update = async (
   try {
     const userId = req.userId!;
     const entryId = Number(req.params.id);
-    const { site_name, username, vault_username, vault_email, password, confirm_password, site_url, folder, category, notes } = req.body;
+    const { site_name, username, vault_username, vault_email, password, confirm_password, site_url, folder, category, notes, vault_id } = req.body;
 
     const updatedEntry = await updateEntry(entryId, userId, {
       site_name,
@@ -126,6 +128,7 @@ const update = async (
       folder,
       category,
       notes,
+      vault_id,
     });
 
     if (!updatedEntry) {
@@ -180,9 +183,10 @@ const search = async (
   try {
     const userId = req.userId!;
     const keyword = req.query.q as string;
+    const vaultId = req.query.vault_id ? Number(req.query.vault_id) : undefined;
 
     // Service already SELECTs only safe columns — no encrypted_password
-    const entriesFromDb = await searchEntries(userId, keyword);
+    const entriesFromDb = await searchEntries(userId, keyword, vaultId);
 
     res.status(200).json({
       success: true,

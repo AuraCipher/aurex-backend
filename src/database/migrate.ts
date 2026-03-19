@@ -20,6 +20,11 @@ import * as migration011 from './migrations/011_add_profile_fields_to_users';
 import * as migration012 from './migrations/012_update_passwords_table';
 import * as migration013 from './migrations/013_add_voice_lock_enabled';
 import * as migration014 from './migrations/014_create_voice_attempts';
+import * as migration015 from './migrations/015_create_vaults_table';
+import * as migration016 from './migrations/016_create_folders_table';
+import * as migration017 from './migrations/017_create_categories_table';
+import * as migration018 from './migrations/018_add_vault_id_to_passwords';
+import * as migration019 from './migrations/019_add_folder_category_to_notes';
 
 // List of migrations in order
 const migrations = [
@@ -37,6 +42,11 @@ const migrations = [
   migration012,
   migration013,
   migration014,
+  migration015,
+  migration016,
+  migration017,
+  migration018,
+  migration019,
 ];
 
 async function runMigrations() {

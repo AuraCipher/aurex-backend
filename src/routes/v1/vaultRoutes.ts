@@ -5,6 +5,7 @@ import {
   validateCreateVault,
   validateUpdateVault,
   validateSearchVault,
+  validateGetAllVault,
   validateVaultIdParam,
 } from "../../controllers/vault/vaultValidation";
 import {
@@ -25,7 +26,7 @@ vaultRouter.use(jwtTokenVerifier, vaultLimiter);
 vaultRouter.get("/search", validateSearchVault, search);
 
 // GET  /api/v1/vault         — list all entries (no passwords in response)
-vaultRouter.get("/", getAll);
+vaultRouter.get("/", validateGetAllVault, getAll);
 
 // GET  /api/v1/vault/:id     — single entry with decrypted password
 vaultRouter.get("/:id", validateVaultIdParam, getOne);

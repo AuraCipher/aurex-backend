@@ -6,6 +6,8 @@ export interface NoteRow {
   content: string | null;
   tags: string[];
   is_pinned: boolean;
+  folder: string;
+  category: string;
   deleted_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -16,6 +18,8 @@ export interface CreateNoteInput {
   title: string;
   content?: string;
   tags?: string[];
+  folder?: string;
+  category?: string;
 }
 
 // Data allowed when updating a note
@@ -24,4 +28,6 @@ export interface UpdateNoteInput {
   content?: string;
   tags?: string[];
   is_pinned?: boolean;
+  folder?: string;
+  category?: string;
 }

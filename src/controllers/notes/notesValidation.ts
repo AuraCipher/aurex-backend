@@ -10,6 +10,8 @@ const createNoteSchema = z.object({
     .max(255, "Title cannot exceed 255 characters"),
   content: z.string().optional(),
   tags: z.array(z.string().max(50, "Each tag max 50 chars")).max(20, "Max 20 tags").optional(),
+  folder: z.string().max(100).optional(),
+  category: z.string().max(100).optional(),
 });
 
 const updateNoteSchema = z.object({
@@ -21,6 +23,8 @@ const updateNoteSchema = z.object({
   content: z.string().optional(),
   tags: z.array(z.string().max(50, "Each tag max 50 chars")).max(20, "Max 20 tags").optional(),
   is_pinned: z.boolean().optional(),
+  folder: z.string().max(100).optional(),
+  category: z.string().max(100).optional(),
 });
 
 const pinNoteSchema = z.object({

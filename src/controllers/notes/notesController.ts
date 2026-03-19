@@ -19,9 +19,9 @@ const create = async (
 ): Promise<void> => {
   try {
     const userId = req.userId!;
-    const { title, content, tags } = req.body;
+    const { title, content, tags, folder, category } = req.body;
 
-    const noteFromDb = await createNote(userId, { title, content, tags });
+    const noteFromDb = await createNote(userId, { title, content, tags, folder, category });
 
     res.status(201).json({
       success: true,
@@ -89,13 +89,15 @@ const update = async (
   try {
     const userId = req.userId!;
     const noteId = Number(req.params.id);
-    const { title, content, tags, is_pinned } = req.body;
+    const { title, content, tags, is_pinned, folder, category } = req.body;
 
     const updatedNote = await updateNote(noteId, userId, {
       title,
       content,
       tags,
       is_pinned,
+      folder,
+      category,
     });
 
     if (!updatedNote) {

@@ -20,9 +20,9 @@ const createEntry = async (
     INSERT INTO passwords (
       user_id, site_name, username, vault_username, vault_email,
       encrypted_password, confirm_password_hash, site_url,
-      folder, category, notes
+      folder, category, notes, vault_id
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
     RETURNING *
   `;
 
@@ -38,6 +38,7 @@ const createEntry = async (
     input.folder ?? 'Uncategorized',
     input.category ?? 'Login',
     input.notes ?? null,
+    input.vault_id ?? null,
   ]);
 
   return result.rows[0]!;
@@ -45,16 +46,23 @@ const createEntry = async (
 
 // ── Get All (safe list — no encrypted_password) ─────────────
 
-const getAllEntries = async (userId: number): Promise<VaultListItem[]> => {
+const getAllEntries = async (userId: number, vaultId?: number): Promise<VaultListItem[]> => {
   // SELECT only safe columns — encrypted_password is intentionally excluded
-  const query = `
-    SELECT id, site_name, username, vault_username, vault_email, site_url, folder, category, created_at, updated_at
+  let query = `
+    SELECT id, site_name, username, vault_username, vault_email, site_url, folder, category, vault_id, created_at, updated_at
     FROM passwords
     WHERE user_id = $1
-    ORDER BY created_at DESC
   `;
+  const params: any[] = [userId];
 
-  const result = await pool.query<VaultListItem>(query, [userId]);
+  if (vaultId) {
+    query += ` AND vault_id = $2`;
+    params.push(vaultId);
+  }
+
+  query += ` ORDER BY created_at DESC`;
+
+  const result = await pool.query<VaultListItem>(query, params);
   return result.rows;
 };
 
@@ -129,6 +137,10 @@ const updateEntry = async (
     setClauses.push(`notes = $${paramIndex++}`);
     values.push(input.notes);
   }
+  if (input.vault_id !== undefined) {
+    setClauses.push(`vault_id = $${paramIndex++}`);
+    values.push(input.vault_id);
+  }
 
   // Always bump updated_at when any field changes
   setClauses.push(`updated_at = NOW()`);
@@ -169,18 +181,26 @@ const deleteEntry = async (
 
 const searchEntries = async (
   userId: number,
-  keyword: string
+  keyword: string,
+  vaultId?: number
 ): Promise<VaultListItem[]> => {
   // ILIKE search on site_name and other identifiers — returns safe columns only
-  const query = `
-    SELECT id, site_name, username, vault_username, vault_email, site_url, folder, category, created_at, updated_at
+  let query = `
+    SELECT id, site_name, username, vault_username, vault_email, site_url, folder, category, vault_id, created_at, updated_at
     FROM passwords
     WHERE user_id = $1 AND (site_name ILIKE $2 OR vault_username ILIKE $2 OR vault_email ILIKE $2)
-    ORDER BY created_at DESC
   `;
-
   const wildcardKeyword = `%${keyword}%`;
-  const result = await pool.query<VaultListItem>(query, [userId, wildcardKeyword]);
+  const params: any[] = [userId, wildcardKeyword];
+
+  if (vaultId) {
+    query += ` AND vault_id = $3`;
+    params.push(vaultId);
+  }
+
+  query += ` ORDER BY created_at DESC`;
+
+  const result = await pool.query<VaultListItem>(query, params);
   return result.rows;
 };
 

@@ -19,6 +19,7 @@ const createVaultSchema = z.object({
   folder: z.string().max(255).optional(),
   category: z.string().max(255).optional(),
   notes: z.string().max(5000, "Notes cannot exceed 5000 characters").optional(),
+  vault_id: z.number().int().positive().optional(),
 }).refine((data) => {
   if (data.confirm_password && data.password !== data.confirm_password) {
     return false;
@@ -44,6 +45,7 @@ const updateVaultSchema = z.object({
   folder: z.string().max(255).optional(),
   category: z.string().max(255).optional(),
   notes: z.string().max(5000, "Notes cannot exceed 5000 characters").optional(),
+  vault_id: z.number().int().positive().optional(),
 });
 
 const searchVaultSchema = z.object({
@@ -51,6 +53,11 @@ const searchVaultSchema = z.object({
     .string({ error: "Search query 'q' is required" })
     .min(1, "Search query cannot be empty")
     .max(200, "Search query too long"),
+  vault_id: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+const getAllVaultSchema = z.object({
+  vault_id: z.string().regex(/^\d+$/).transform(Number).optional(),
 });
 
 const vaultIdParamSchema = z.object({
@@ -96,11 +103,13 @@ const validate =
 const validateCreateVault = validate(createVaultSchema, "body");
 const validateUpdateVault = validate(updateVaultSchema, "body");
 const validateSearchVault = validate(searchVaultSchema, "query");
+const validateGetAllVault = validate(getAllVaultSchema, "query");
 const validateVaultIdParam = validate(vaultIdParamSchema, "params");
 
 export {
   validateCreateVault,
   validateUpdateVault,
   validateSearchVault,
+  validateGetAllVault,
   validateVaultIdParam,
 };
