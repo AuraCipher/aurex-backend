@@ -19,13 +19,18 @@ const create = async (
 ): Promise<void> => {
   try {
     const userId = req.userId!;
-    const { site_name, username, password, site_url, notes } = req.body;
+    const { site_name, username, vault_username, vault_email, password, confirm_password, site_url, folder, category, notes } = req.body;
 
     const entryFromDb = await createEntry(userId, {
       site_name,
       username,
+      vault_username,
+      vault_email,
       password,
+      confirm_password,
       site_url,
+      folder,
+      category,
       notes,
     });
 
@@ -108,13 +113,18 @@ const update = async (
   try {
     const userId = req.userId!;
     const entryId = Number(req.params.id);
-    const { site_name, username, password, site_url, notes } = req.body;
+    const { site_name, username, vault_username, vault_email, password, confirm_password, site_url, folder, category, notes } = req.body;
 
     const updatedEntry = await updateEntry(entryId, userId, {
       site_name,
       username,
+      vault_username,
+      vault_email,
       password,
+      confirm_password,
       site_url,
+      folder,
+      category,
       notes,
     });
 

@@ -38,11 +38,15 @@ const upload = multer({
 });
 
 // POST /api/v1/voice/register — register voiceprint + passphrase
-// Expects multipart form: audio (file) + passphrase (text)
+// Expects multipart form: audio1 (file), audio2? (file), audio3? (file) + passphrase (text)
 voiceRouter.post(
   "/register",
   jwtTokenVerifier,
-  upload.single("audio"),
+  upload.fields([
+    { name: "audio1", maxCount: 1 },
+    { name: "audio2", maxCount: 1 },
+    { name: "audio3", maxCount: 1 },
+  ]),
   registerVoice
 );
 

@@ -1,6 +1,7 @@
 import { pool } from "../../config/database";
 import { VaultRow, VaultListItem, CreateVaultInput, UpdateVaultInput } from "../../types/vault.types";
 import { encrypt } from "../../utils/encryption";
+import bcrypt from "bcryptjs";
 
 // ── Create ──────────────────────────────────────────────────
 
@@ -11,10 +12,17 @@ const createEntry = async (
   // Encrypt the plaintext password before it touches the database
   const encryptedPassword = encrypt(input.password);
 
+  // Also hash it for the confirm_password_hash column (per migration 012)
+  const confirmPasswordHash = await bcrypt.hash(input.password, 10);
+
   // INSERT a new vault entry tied to the authenticated user
   const query = `
-    INSERT INTO passwords (user_id, site_name, username, encrypted_password, site_url, notes)
-    VALUES ($1, $2, $3, $4, $5, $6)
+    INSERT INTO passwords (
+      user_id, site_name, username, vault_username, vault_email,
+      encrypted_password, confirm_password_hash, site_url,
+      folder, category, notes
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     RETURNING *
   `;
 
@@ -22,8 +30,13 @@ const createEntry = async (
     userId,
     input.site_name,
     input.username ?? null,
+    input.vault_username ?? null,
+    input.vault_email ?? null,
     encryptedPassword,
+    confirmPasswordHash,
     input.site_url ?? null,
+    input.folder ?? 'Uncategorized',
+    input.category ?? 'Login',
     input.notes ?? null,
   ]);
 
@@ -34,9 +47,8 @@ const createEntry = async (
 
 const getAllEntries = async (userId: number): Promise<VaultListItem[]> => {
   // SELECT only safe columns — encrypted_password is intentionally excluded
-  // so it never leaves the DB unless explicitly requested via single-entry fetch
   const query = `
-    SELECT id, site_name, username, site_url, created_at, updated_at
+    SELECT id, site_name, username, vault_username, vault_email, site_url, folder, category, created_at, updated_at
     FROM passwords
     WHERE user_id = $1
     ORDER BY created_at DESC
@@ -82,15 +94,36 @@ const updateEntry = async (
     setClauses.push(`username = $${paramIndex++}`);
     values.push(input.username);
   }
+  if (input.vault_username !== undefined) {
+    setClauses.push(`vault_username = $${paramIndex++}`);
+    values.push(input.vault_username);
+  }
+  if (input.vault_email !== undefined) {
+    setClauses.push(`vault_email = $${paramIndex++}`);
+    values.push(input.vault_email);
+  }
   if (input.password !== undefined) {
     // Re-encrypt the new password before storing
     const encryptedPassword = encrypt(input.password);
     setClauses.push(`encrypted_password = $${paramIndex++}`);
     values.push(encryptedPassword);
+
+    // Also update confirm_password_hash
+    const confirmPasswordHash = await bcrypt.hash(input.password, 10);
+    setClauses.push(`confirm_password_hash = $${paramIndex++}`);
+    values.push(confirmPasswordHash);
   }
   if (input.site_url !== undefined) {
     setClauses.push(`site_url = $${paramIndex++}`);
     values.push(input.site_url);
+  }
+  if (input.folder !== undefined) {
+    setClauses.push(`folder = $${paramIndex++}`);
+    values.push(input.folder);
+  }
+  if (input.category !== undefined) {
+    setClauses.push(`category = $${paramIndex++}`);
+    values.push(input.category);
   }
   if (input.notes !== undefined) {
     setClauses.push(`notes = $${paramIndex++}`);
@@ -138,11 +171,11 @@ const searchEntries = async (
   userId: number,
   keyword: string
 ): Promise<VaultListItem[]> => {
-  // ILIKE search on site_name — returns safe columns only (no encrypted_password)
+  // ILIKE search on site_name and other identifiers — returns safe columns only
   const query = `
-    SELECT id, site_name, username, site_url, created_at, updated_at
+    SELECT id, site_name, username, vault_username, vault_email, site_url, folder, category, created_at, updated_at
     FROM passwords
-    WHERE user_id = $1 AND site_name ILIKE $2
+    WHERE user_id = $1 AND (site_name ILIKE $2 OR vault_username ILIKE $2 OR vault_email ILIKE $2)
     ORDER BY created_at DESC
   `;
 

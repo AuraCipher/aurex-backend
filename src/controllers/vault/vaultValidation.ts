@@ -9,11 +9,24 @@ const createVaultSchema = z.object({
     .min(1, "Site name cannot be empty")
     .max(255, "Site name cannot exceed 255 characters"),
   username: z.string().max(255, "Username cannot exceed 255 characters").optional(),
+  vault_username: z.string().max(255, "Vault username cannot exceed 255 characters").optional(),
+  vault_email: z.string().email("Must be a valid email").max(255, "Vault email too long").optional().or(z.literal("")),
   password: z
     .string({ error: "password is required" })
     .min(1, "Password cannot be empty"),
-  site_url: z.string().url("Must be a valid URL").max(2048, "URL too long").optional(),
+  confirm_password: z.string().optional(),
+  site_url: z.string().url("Must be a valid URL").max(2048, "URL too long").optional().or(z.literal("")),
+  folder: z.string().max(255).optional(),
+  category: z.string().max(255).optional(),
   notes: z.string().max(5000, "Notes cannot exceed 5000 characters").optional(),
+}).refine((data) => {
+  if (data.confirm_password && data.password !== data.confirm_password) {
+    return false;
+  }
+  return true;
+}, {
+  message: "Passwords do not match",
+  path: ["confirm_password"],
 });
 
 const updateVaultSchema = z.object({
@@ -23,8 +36,13 @@ const updateVaultSchema = z.object({
     .max(255, "Site name cannot exceed 255 characters")
     .optional(),
   username: z.string().max(255, "Username cannot exceed 255 characters").optional(),
+  vault_username: z.string().max(255, "Vault username cannot exceed 255 characters").optional(),
+  vault_email: z.string().email("Must be a valid email").max(255, "Vault email too long").optional().or(z.literal("")),
   password: z.string().min(1, "Password cannot be empty").optional(),
-  site_url: z.string().url("Must be a valid URL").max(2048, "URL too long").optional(),
+  confirm_password: z.string().optional(),
+  site_url: z.string().url("Must be a valid URL").max(2048, "URL too long").optional().or(z.literal("")),
+  folder: z.string().max(255).optional(),
+  category: z.string().max(255).optional(),
   notes: z.string().max(5000, "Notes cannot exceed 5000 characters").optional(),
 });
 

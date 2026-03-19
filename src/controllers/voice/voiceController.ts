@@ -13,29 +13,49 @@ const registerVoice = async (
 ): Promise<void> => {
   try {
     const userId = req.userId;
-    const file = req.file as Express.Multer.File | undefined;
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
     const passphrase = req.body.passphrase as string | undefined;
 
-    if (!file) {
-      return next(createHttpError(400, "Audio file is required"));
+    const audio1 = files?.audio1?.[0];
+    const audio2 = files?.audio2?.[0];
+    const audio3 = files?.audio3?.[0];
+
+    if (!audio1) {
+      return next(createHttpError(400, "At least one audio file (audio1) is required"));
     }
 
     if (!passphrase || passphrase.trim().length === 0) {
       return next(createHttpError(400, "Passphrase is required"));
     }
 
-    // Forward audio to FastAPI /voice/register using native FormData + Blob
+    // Forward audio files to FastAPI /voice/register using native FormData + Blob
     const form = new FormData();
-    const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
-    form.append("audio", audioBlob, file.originalname || "recording.wav");
+
+    // Add audio1 (required)
+    const audioBlob1 = new Blob([new Uint8Array(audio1.buffer)], { type: audio1.mimetype || "audio/wav" });
+    form.append("audio1", audioBlob1, audio1.originalname || "sample1.wav");
+
+    // Add audio2 (optional)
+    if (audio2) {
+      const audioBlob2 = new Blob([new Uint8Array(audio2.buffer)], { type: audio2.mimetype || "audio/wav" });
+      form.append("audio2", audioBlob2, audio2.originalname || "sample2.wav");
+    }
+
+    // Add audio3 (optional)
+    if (audio3) {
+      const audioBlob3 = new Blob([new Uint8Array(audio3.buffer)], { type: audio3.mimetype || "audio/wav" });
+      form.append("audio3", audioBlob3, audio3.originalname || "sample3.wav");
+    }
+
     form.append("passphrase", passphrase.trim());
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30_000);
+    const timeout = setTimeout(() => controller.abort(), 60_000); // Increased timeout for multi-sample processing
 
     let aiResult: {
       embedding_bytes: string; // base64-encoded 256-dim float32 array
       transcription: string;
+      samples_used: number;
     };
 
     try {
@@ -196,8 +216,7 @@ const resetVoice = async (
         voice_passphrase_text = NULL,
         voice_passphrase = NULL,
         voice_registered = FALSE,
-        voice_registered_at = NULL,
-        voice_embedding = NULL
+        voice_registered_at = NULL
       WHERE id = $1`,
       [userId]
     );

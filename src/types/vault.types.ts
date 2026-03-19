@@ -4,8 +4,13 @@ export interface VaultRow {
   user_id: number;
   site_name: string;
   username: string | null;
+  vault_username: string | null;
+  vault_email: string | null;
   encrypted_password: string;
+  confirm_password_hash: string | null;
   site_url: string | null;
+  folder: string;
+  category: string;
   notes: string | null;
   created_at: Date;
   updated_at: Date;
@@ -16,7 +21,11 @@ export interface VaultListItem {
   id: number;
   site_name: string;
   username: string | null;
+  vault_username: string | null;
+  vault_email: string | null;
   site_url: string | null;
+  folder: string;
+  category: string;
   created_at: Date;
   updated_at: Date;
 }
@@ -25,8 +34,13 @@ export interface VaultListItem {
 export interface CreateVaultInput {
   site_name: string;
   username?: string;
+  vault_username?: string;
+  vault_email?: string;
   password: string; // plaintext — will be encrypted before storage
+  confirm_password?: string;
   site_url?: string;
+  folder?: string;
+  category?: string;
   notes?: string;
 }
 
@@ -34,7 +48,12 @@ export interface CreateVaultInput {
 export interface UpdateVaultInput {
   site_name?: string;
   username?: string;
+  vault_username?: string;
+  vault_email?: string;
   password?: string; // plaintext — will be re-encrypted if provided
+  confirm_password?: string;
   site_url?: string;
+  folder?: string;
+  category?: string;
   notes?: string;
 }

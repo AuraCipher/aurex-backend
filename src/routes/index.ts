@@ -3,6 +3,7 @@ import dashboardRouter from "./v1/dashboardRouter";
 import createUserRouter from "./v1/auth/createUserRouter";
 import loginRouter from "./v1/auth/loginRouter";
 import getMeRouter from "./v1/auth/getMeRouter";
+import updateProfileRouter from "./v1/auth/updateProfileRouter";
 import notesRouter from "./v1/notesRoutes";
 import vaultRouter from "./v1/vaultRoutes";
 import chatRouter from "./v1/chatRoutes";
@@ -15,6 +16,7 @@ const router = Router();
 router.use("/api/v1/auth", loginRouter)
 router.use("/api/v1/auth", createUserRouter)
 router.use("/api/v1/auth", getMeRouter);
+router.use("/api/v1/auth", updateProfileRouter);
 router.use("/api/v1/", dashboardRouter)
 router.use("/api/v1/notes", notesRouter)
 router.use("/api/v1/vault", vaultRouter)
