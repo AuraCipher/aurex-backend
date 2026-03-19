@@ -89,7 +89,12 @@ const sendMessage = async (
     );
     const userFacts = memoryResult.rows;
 
-    // Call FastAPI AI service with message + history + user facts
+    // Extract the user's JWT token from the Authorization header so the
+    // ai-service can use it to call backend APIs on behalf of the user (tool calls).
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+
+    // Call FastAPI AI service with message + history + user facts + token
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
 
@@ -105,6 +110,7 @@ const sendMessage = async (
           user_facts: userFacts,
           user_id: userId,
           conversation_id: convId,
+          token,  // forwarded so tool_executor can call /vault, /notes, etc.
         }),
         signal: controller.signal,
       });
