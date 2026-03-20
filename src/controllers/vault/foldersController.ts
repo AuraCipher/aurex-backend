@@ -1,5 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
+import {
+  movePasswordToFolder,
+  movePasswordToVault,
+  bulkMovePasswordsByFolder,
+  bulkMovePasswordsToVault,
+  bulkCopyPasswordsByFolder,
+  bulkCopyPasswordsToVault,
+  copyPassword
+} from './vaultFoldersService';
 
 // GET /api/v1/vaults/:vaultId/folders
 export const listFolders = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -62,4 +71,88 @@ export const updateFolder = async (req: Request, res: Response, next: NextFuncti
     }
     res.json({ success: true, data: result.rows[0] });
   } catch (error) { next(error); }
+};
+
+// ── Password Move/Copy Logic ────────────────────────────────
+
+// PATCH /api/v1/vault/:id/move/folder
+export const movePasswordFolder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const passwordId = parseInt(req.params.id as string);
+    const { to_folder } = req.body;
+    if (!to_folder) { res.status(400).json({ message: 'to_folder is required' }); return; }
+    const entry = await movePasswordToFolder(userId, passwordId, to_folder);
+    if (!entry) { res.status(404).json({ message: 'Password not found' }); return; }
+    res.json({ success: true, data: entry });
+  } catch (err) { next(err); }
+};
+
+// PATCH /api/v1/vault/:id/move/vault
+export const movePasswordVault = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const passwordId = parseInt(req.params.id as string);
+    const { to_vault_id } = req.body;
+    if (!to_vault_id) { res.status(400).json({ message: 'to_vault_id is required' }); return; }
+    const entry = await movePasswordToVault(userId, passwordId, Number(to_vault_id));
+    if (!entry) { res.status(404).json({ message: 'Password not found' }); return; }
+    res.json({ success: true, data: entry });
+  } catch (err) { next(err); }
+};
+
+// PATCH /api/v1/vault/bulk/move/folder
+export const bulkMoveFolder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const { vault_id, from_folder, to_folder } = req.body;
+    if (!vault_id || !from_folder || !to_folder) { res.status(400).json({ message: 'vault_id, from_folder, to_folder required' }); return; }
+    const count = await bulkMovePasswordsByFolder(userId, Number(vault_id), from_folder, to_folder);
+    res.json({ success: true, data: { moved: count } });
+  } catch (err) { next(err); }
+};
+
+// PATCH /api/v1/vault/bulk/move/vault
+export const bulkMoveVault = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const { from_vault_id, to_vault_id } = req.body;
+    if (!from_vault_id || !to_vault_id) { res.status(400).json({ message: 'from_vault_id and to_vault_id required' }); return; }
+    const count = await bulkMovePasswordsToVault(userId, Number(from_vault_id), Number(to_vault_id));
+    res.json({ success: true, data: { moved: count } });
+  } catch (err) { next(err); }
+};
+
+// POST /api/v1/vault/bulk/copy/folder
+export const bulkCopyFolder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const { vault_id, from_folder, to_folder } = req.body;
+    if (!vault_id || !from_folder || !to_folder) { res.status(400).json({ message: 'vault_id, from_folder, to_folder required' }); return; }
+    const count = await bulkCopyPasswordsByFolder(userId, Number(vault_id), from_folder, to_folder);
+    res.status(201).json({ success: true, data: { copied: count } });
+  } catch (err) { next(err); }
+};
+
+// POST /api/v1/vault/bulk/copy/vault
+export const bulkCopyVault = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const { from_vault_id, to_vault_id } = req.body;
+    if (!from_vault_id || !to_vault_id) { res.status(400).json({ message: 'from_vault_id and to_vault_id required' }); return; }
+    const count = await bulkCopyPasswordsToVault(userId, Number(from_vault_id), Number(to_vault_id));
+    res.status(201).json({ success: true, data: { copied: count } });
+  } catch (err) { next(err); }
+};
+
+// POST /api/v1/vault/:id/copy
+export const copyPasswordEntry = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const passwordId = parseInt(req.params.id as string);
+    const overrides = req.body; // { folder, category, vault_id }
+    const entry = await copyPassword(userId, passwordId, overrides);
+    if (!entry) { res.status(404).json({ message: 'Password not found' }); return; }
+    res.status(201).json({ success: true, data: entry });
+  } catch (err) { next(err); }
 };

@@ -8,10 +8,7 @@ import {
   softDeleteNote,
   searchNotes,
   togglePinNote,
-  bulkUpdateFolder,
-  bulkUpdateCategory,
-  bulkRemoveFolder,
-  bulkRemoveCategory,
+  copyNote,
 } from "./notesService";
 
 // ── Create Note ─────────────────────────────────────────────
@@ -192,164 +189,31 @@ const pin = async (
   }
 };
 
-// ── Bulk Rename Folder ───────────────────────────────────────
+// ── Copy Single Note ─────────────────────────────────────────
 
-const bulkRenameFolder = async (
+const copySingleNote = async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
     const userId = req.userId!;
-    const { old_name, new_name } = req.body;
+    const noteId = Number(req.params.id);
+    const { folder, category } = req.body;
 
-    if (!old_name || !new_name) {
-      return next(createHttpError(400, "old_name and new_name are required"));
+    const noteFromDb = await copyNote(userId, noteId, { folder, category });
+
+    if (!noteFromDb) {
+      return next(createHttpError(404, "Note not found"));
     }
 
-    const count = await bulkUpdateFolder(userId, old_name, new_name);
-
-    res.status(200).json({
+    res.status(201).json({
       success: true,
-      data: { count, message: `Updated ${count} notes from '${old_name}' to '${new_name}'` },
+      data: noteFromDb,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// ── Bulk Rename Category ─────────────────────────────────────
-
-const bulkRenameCategory = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { old_name, new_name } = req.body;
-
-    if (!old_name || !new_name) {
-      return next(createHttpError(400, "old_name and new_name are required"));
-    }
-
-    const count = await bulkUpdateCategory(userId, old_name, new_name);
-
-    res.status(200).json({
-      success: true,
-      data: { count, message: `Updated ${count} notes from '${old_name}' to '${new_name}'` },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// ── Bulk Delete Folder ───────────────────────────────────────
-
-const bulkDeleteFolder = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { name } = req.body;
-
-    if (!name) {
-      return next(createHttpError(400, "Folder name is required"));
-    }
-
-    const count = await bulkRemoveFolder(userId, name);
-
-    res.status(200).json({
-      success: true,
-      data: { count, message: `Removed '${name}' folder from ${count} notes. These are now in 'General'.` },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// ── Bulk Delete Category ─────────────────────────────────────
-
-const bulkDeleteCategory = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { name } = req.body;
-
-    if (!name) {
-      return next(createHttpError(400, "Category name is required"));
-    }
-
-    const count = await bulkRemoveCategory(userId, name);
-
-    res.status(200).json({
-      success: true,
-      data: { count, message: `Removed '${name}' category from ${count} notes. These are now 'Note' category.` },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-export { create, getAll, getOne, update, remove, search, pin, bulkRenameFolder, bulkRenameCategory, bulkDeleteFolder, bulkDeleteCategory };
-
-// PATCH /api/v1/notes/move/folder
-export const moveNotesByFolder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { from_folder, to_folder } = req.body;
-    if (!from_folder || !to_folder) { res.status(400).json({ message: 'from_folder and to_folder are required' }); return; }
-    const count = await bulkMoveNotesByFolder(userId, from_folder, to_folder);
-    res.json({ success: true, data: { moved: count, from_folder, to_folder } });
-  } catch (err) { next(err); }
-};
-
-// PATCH /api/v1/notes/move/category
-export const moveNotesByCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { from_category, to_category } = req.body;
-    if (!from_category || !to_category) { res.status(400).json({ message: 'from_category and to_category are required' }); return; }
-    const count = await bulkMoveNotesByCategory(userId, from_category, to_category);
-    res.json({ success: true, data: { moved: count, from_category, to_category } });
-  } catch (err) { next(err); }
-};
-
-// POST /api/v1/notes/:id/copy
-export const copySingleNote = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const noteId = parseInt(req.params.id);
-    const { folder, category, title } = req.body;
-    const newNote = await copyNote(userId, noteId, { folder, category, title });
-    if (!newNote) { res.status(404).json({ message: 'Note not found' }); return; }
-    res.status(201).json({ success: true, data: newNote });
-  } catch (err) { next(err); }
-};
-
-// POST /api/v1/notes/copy/folder
-export const copyNotesByFolder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { from_folder, to_folder } = req.body;
-    if (!from_folder || !to_folder) { res.status(400).json({ message: 'from_folder and to_folder are required' }); return; }
-    const count = await bulkCopyNotesByFolder(userId, from_folder, to_folder);
-    res.status(201).json({ success: true, data: { copied: count, from_folder, to_folder } });
-  } catch (err) { next(err); }
-};
-
-// POST /api/v1/notes/copy/category
-export const copyNotesByCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const userId = req.userId!;
-    const { from_category, to_category } = req.body;
-    if (!from_category || !to_category) { res.status(400).json({ message: 'from_category and to_category are required' }); return; }
-    const count = await bulkCopyNotesByCategory(userId, from_category, to_category);
-    res.status(201).json({ success: true, data: { copied: count, from_category, to_category } });
-  } catch (err) { next(err); }
-};
+export { create, getAll, getOne, update, remove, search, pin, copySingleNote };

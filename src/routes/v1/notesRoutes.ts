@@ -16,16 +16,20 @@ import {
   remove,
   search,
   pin,
-  bulkRenameFolder,
-  bulkRenameCategory,
-  bulkDeleteFolder,
-  bulkDeleteCategory,
-  moveNotesByFolder,
-  moveNotesByCategory,
-  copySingleNote,
-  copyNotesByFolder,
-  copyNotesByCategory,
 } from "../../controllers/notes/notesController";
+import {
+  renameFolder,
+  deleteFolder,
+  moveNotesByFolder,
+  copyNotesByFolder,
+} from "../../controllers/notes/notesFoldersController";
+import {
+  renameCategory,
+  deleteCategory,
+  moveNotesByCategory,
+  copyNotesByCategory,
+} from "../../controllers/notes/notesCategoriesController";
+import { copySingleNote } from "../../controllers/notes/notesController"; // Wait, I should check where I kept copySingleNote
 
 const notesRouter = Router();
 
@@ -61,9 +65,9 @@ notesRouter.delete("/:id", validateNoteIdParam, remove);
 notesRouter.patch("/:id/pin", validateNoteIdParam, validatePinNote, pin);
 
 // Bulk updates for organization
-notesRouter.patch("/folders/rename", bulkRenameFolder);
-notesRouter.patch("/categories/rename", bulkRenameCategory);
-notesRouter.delete("/folders/delete", bulkDeleteFolder);
-notesRouter.delete("/categories/delete", bulkDeleteCategory);
+notesRouter.patch("/folders/rename", renameFolder);
+notesRouter.patch("/categories/rename", renameCategory);
+notesRouter.delete("/folders/delete", deleteFolder);
+notesRouter.delete("/categories/delete", deleteCategory);
 
 export default notesRouter;

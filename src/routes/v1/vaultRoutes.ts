@@ -15,15 +15,22 @@ import {
   update,
   remove,
   search,
+} from "../../controllers/vault/vaultController";
+import {
   bulkMoveFolder,
-  bulkMoveCategory,
   bulkMoveVault,
   bulkCopyFolder,
   bulkCopyVault,
   movePasswordFolder,
   movePasswordVault,
-  copyPasswordEntry,
-} from "../../controllers/vault/vaultController";
+} from "../../controllers/vault/foldersController";
+import {
+  bulkMoveCategory,
+  bulkCopyCategory,
+} from "../../controllers/vault/categoriesController";
+import {
+  copyPasswordEntry
+} from "../../controllers/vault/foldersController"; // I put copyPasswordEntry in foldersController for consistency
 
 const vaultRouter = Router();
 

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
+import { bulkMovePasswordsByCategory, bulkCopyPasswordsByCategory } from './vaultCategoriesService';
 
 // GET /api/v1/vaults/:vaultId/categories
 export const listCategories = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -62,4 +63,38 @@ export const updateCategory = async (req: Request, res: Response, next: NextFunc
     }
     res.json({ success: true, data: result.rows[0] });
   } catch (error) { next(error); }
+};
+
+// ── Password Move/Copy Logic (Bulk by Category) ─────────────
+
+// PATCH /api/v1/vault/bulk/move/category
+export const bulkMoveCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const { vault_id, from_category, to_category } = req.body;
+    if (!vault_id || !from_category || !to_category) {
+      res.status(400).json({ message: 'vault_id, from_category, to_category required' });
+      return;
+    }
+    const count = await bulkMovePasswordsByCategory(userId, Number(vault_id), from_category, to_category);
+    res.json({ success: true, data: { moved: count } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/v1/vault/bulk/copy/category
+export const bulkCopyCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId!;
+    const { vault_id, from_category, to_category } = req.body;
+    if (!vault_id || !from_category || !to_category) {
+      res.status(400).json({ message: 'vault_id, from_category, to_category required' });
+      return;
+    }
+    const count = await bulkCopyPasswordsByCategory(userId, Number(vault_id), from_category, to_category);
+    res.status(201).json({ success: true, data: { copied: count } });
+  } catch (err) {
+    next(err);
+  }
 };
