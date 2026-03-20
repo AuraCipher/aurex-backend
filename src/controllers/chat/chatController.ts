@@ -10,6 +10,7 @@ interface AiServiceResponse {
   model: string;
   provider: string;
   tool_used: string | null;
+  directive?: any;
 }
 
 interface AiHealthResponse {
@@ -148,6 +149,7 @@ const sendMessage = async (
       success: true,
       response: aiResponse.response,
       tool_used: aiResponse.tool_used || null,
+      directive: aiResponse.directive || null,
       conversation_id: convId,
       model: aiResponse.model,
     });

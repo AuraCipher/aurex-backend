@@ -41,3 +41,25 @@ export const deleteFolder = async (req: Request, res: Response, next: NextFuncti
     res.json({ success: true, message: 'Folder deleted' });
   } catch (error) { next(error); }
 };
+
+// PATCH /api/v1/vaults/:vaultId/folders/:id
+export const updateFolder = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId as number;
+    const folderId = parseInt(req.params.id as string);
+    const { name } = req.body;
+    if (!name) {
+      res.status(400).json({ success: false, message: 'Name required' });
+      return;
+    }
+    const result = await pool.query(
+      'UPDATE vault_folders SET name = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+      [name.trim(), folderId, userId]
+    );
+    if (result.rowCount === 0) {
+      res.status(404).json({ success: false, message: 'Folder not found' });
+      return;
+    }
+    res.json({ success: true, data: result.rows[0] });
+  } catch (error) { next(error); }
+};

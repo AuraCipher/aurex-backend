@@ -4,6 +4,12 @@ export interface AppControlResult {
   success: boolean;
   data: unknown | null;
   error: string | null;
+  directive?: {
+    type: "PLATFORM_INTENT" | "WEB_LINK" | "API_CALLBACK";
+    action: string;
+    target: string;
+    params?: Record<string, unknown>;
+  };
 }
 
 // Abstract base class for all app control methods.

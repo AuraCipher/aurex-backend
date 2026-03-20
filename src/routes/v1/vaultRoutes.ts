@@ -15,12 +15,32 @@ import {
   update,
   remove,
   search,
+  bulkMoveFolder,
+  bulkMoveCategory,
+  bulkMoveVault,
+  bulkCopyFolder,
+  bulkCopyVault,
+  movePasswordFolder,
+  movePasswordVault,
+  copyPasswordEntry,
 } from "../../controllers/vault/vaultController";
 
 const vaultRouter = Router();
 
 // Every vault route requires JWT + stricter rate limiting (30 req / 5 min)
 vaultRouter.use(jwtTokenVerifier, vaultLimiter);
+
+// Bulk operations — MUST be before /:id
+vaultRouter.patch("/bulk/move/folder", bulkMoveFolder);
+vaultRouter.patch("/bulk/move/category", bulkMoveCategory);
+vaultRouter.patch("/bulk/move/vault", bulkMoveVault);
+vaultRouter.post("/bulk/copy/folder", bulkCopyFolder);
+vaultRouter.post("/bulk/copy/vault", bulkCopyVault);
+
+// Single entry move/copy — these use :id so AFTER bulk routes
+vaultRouter.patch("/:id/move/folder", validateVaultIdParam, movePasswordFolder);
+vaultRouter.patch("/:id/move/vault", validateVaultIdParam, movePasswordVault);
+vaultRouter.post("/:id/copy", validateVaultIdParam, copyPasswordEntry);
 
 // GET /api/v1/vault/search?q=keyword  (above /:id to avoid collision)
 vaultRouter.get("/search", validateSearchVault, search);

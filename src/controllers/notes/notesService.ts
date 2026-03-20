@@ -168,6 +168,167 @@ const togglePinNote = async (
   return result.rows[0];
 };
 
+// ── Bulk Update Folder ───────────────────────────────────────
+
+const bulkUpdateFolder = async (
+  userId: number,
+  oldFolder: string,
+  newFolder: string
+): Promise<number> => {
+  const query = `
+    UPDATE notes
+    SET folder = $1, updated_at = NOW()
+    WHERE user_id = $2 AND folder = $3 AND deleted_at IS NULL
+  `;
+
+  const result = await pool.query(query, [newFolder, userId, oldFolder]);
+  return result.rowCount ?? 0;
+};
+
+// ── Bulk Update Category ─────────────────────────────────────
+
+const bulkUpdateCategory = async (
+  userId: number,
+  oldCategory: string,
+  newCategory: string
+): Promise<number> => {
+  const query = `
+    UPDATE notes
+    SET category = $1, updated_at = NOW()
+    WHERE user_id = $2 AND category = $3 AND deleted_at IS NULL
+  `;
+
+  const result = await pool.query(query, [newCategory, userId, oldCategory]);
+  return result.rowCount ?? 0;
+};
+
+// ── Bulk Delete Folder (sets to General) ───────────────────────
+
+const bulkRemoveFolder = async (
+  userId: number,
+  folderName: string
+): Promise<number> => {
+  const query = `
+    UPDATE notes
+    SET folder = 'General', updated_at = NOW()
+    WHERE user_id = $1 AND folder = $2 AND deleted_at IS NULL
+  `;
+
+  const result = await pool.query(query, [userId, folderName]);
+  return result.rowCount ?? 0;
+};
+
+// ── Bulk Delete Category (sets to Note) ─────────────────────────
+
+const bulkRemoveCategory = async (
+  userId: number,
+  categoryName: string
+): Promise<number> => {
+  const query = `
+    UPDATE notes
+    SET category = 'Note', updated_at = NOW()
+    WHERE user_id = $1 AND category = $2 AND deleted_at IS NULL
+  `;
+
+  const result = await pool.query(query, [userId, categoryName]);
+  return result.rowCount ?? 0;
+};
+
+// Move all notes from one folder to another
+export const bulkMoveNotesByFolder = async (
+  userId: number,
+  fromFolder: string,
+  toFolder: string
+): Promise<number> => {
+  const result = await pool.query(
+    `UPDATE notes
+     SET folder = $1, updated_at = NOW()
+     WHERE user_id = $2
+       AND LOWER(COALESCE(folder, '')) = LOWER($3)
+       AND deleted_at IS NULL`,
+    [toFolder, userId, fromFolder]
+  );
+  return result.rowCount ?? 0;
+};
+
+// Move all notes from one category to another
+export const bulkMoveNotesByCategory = async (
+  userId: number,
+  fromCategory: string,
+  toCategory: string
+): Promise<number> => {
+  const result = await pool.query(
+    `UPDATE notes
+     SET category = $1, updated_at = NOW()
+     WHERE user_id = $2
+       AND LOWER(COALESCE(category, '')) = LOWER($3)
+       AND deleted_at IS NULL`,
+    [toCategory, userId, fromCategory]
+  );
+  return result.rowCount ?? 0;
+};
+
+// Copy a single note (creates a new note with copied_from reference)
+export const copyNote = async (
+  userId: number,
+  noteId: number,
+  overrides: { folder?: string; category?: string; title?: string }
+): Promise<any | null> => {
+  const result = await pool.query(
+    `INSERT INTO notes (user_id, title, content, tags, folder, category, is_pinned, copied_from, created_at, updated_at)
+     SELECT
+       user_id,
+       COALESCE($3, title || ' (copy)'),
+       content, tags,
+       COALESCE($4, folder),
+       COALESCE($5, category),
+       false,
+       id,
+       NOW(), NOW()
+     FROM notes
+     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+     RETURNING *`,
+    [noteId, userId, overrides.title ?? null, overrides.folder ?? null, overrides.category ?? null]
+  );
+  return result.rows[0] ?? null;
+};
+
+// Copy all notes from one folder into another (new entries)
+export const bulkCopyNotesByFolder = async (
+  userId: number,
+  fromFolder: string,
+  toFolder: string
+): Promise<number> => {
+  const result = await pool.query(
+    `INSERT INTO notes (user_id, title, content, tags, folder, category, is_pinned, copied_from, created_at, updated_at)
+     SELECT user_id, title, content, tags, $1, category, false, id, NOW(), NOW()
+     FROM notes
+     WHERE user_id = $2
+       AND LOWER(COALESCE(folder, '')) = LOWER($3)
+       AND deleted_at IS NULL`,
+    [toFolder, userId, fromFolder]
+  );
+  return result.rowCount ?? 0;
+};
+
+// Copy all notes from one category into another
+export const bulkCopyNotesByCategory = async (
+  userId: number,
+  fromCategory: string,
+  toCategory: string
+): Promise<number> => {
+  const result = await pool.query(
+    `INSERT INTO notes (user_id, title, content, tags, folder, $1, is_pinned, copied_from, created_at, updated_at)
+     SELECT user_id, title, content, tags, folder, $1, false, id, NOW(), NOW()
+     FROM notes
+     WHERE user_id = $2
+       AND LOWER(COALESCE(category, '')) = LOWER($3)
+       AND deleted_at IS NULL`,
+    [toCategory, userId, fromCategory]
+  );
+  return result.rowCount ?? 0;
+};
+
 export {
   createNote,
   getAllNotes,
@@ -176,4 +337,8 @@ export {
   softDeleteNote,
   searchNotes,
   togglePinNote,
+  bulkUpdateFolder,
+  bulkUpdateCategory,
+  bulkRemoveFolder,
+  bulkRemoveCategory,
 };

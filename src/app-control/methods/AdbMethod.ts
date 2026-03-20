@@ -1,25 +1,52 @@
 import { AppControlBase, AppControlResult } from "../AppControlBase";
+import { getAndroidPackage } from "../androidRegistry";
 
 // ADB (Android Debug Bridge) method — controls apps on the user's Android phone.
 //
-// Phase 3 implementation will:
-// 1. Connect to the phone via ADB over USB or TCP/IP
-// 2. Use adb shell commands to launch apps, tap coordinates, input text
-// 3. Use UIAutomator/Accessibility services for reading screen state
-// 4. Support actions like: open_app, send_message, scroll, tap, screenshot
-//
-// For now this is a skeleton that returns a "not yet implemented" response
-// so the architecture is testable end-to-end.
-
+// In the unified architecture, this method generates PLATFORM_INTENT directives
+// which the Flutter app executes locally using a platform channel.
 export class AdbMethod extends AppControlBase {
   async execute(
-    _action: string,
-    _params: Record<string, unknown>
+    action: string,
+    params: Record<string, unknown>
   ): Promise<AppControlResult> {
+    const appName = params.app as string;
+    if (!appName) {
+      return {
+        success: false,
+        data: null,
+        error: "App name is required for ADB control",
+      };
+    }
+
+    const packageName = getAndroidPackage(appName);
+
+    if (!packageName) {
+      return {
+        success: false,
+        data: null,
+        error: `Unknown Android package for app: ${appName}`,
+      };
+    }
+
+    // Map high-level actions to specific directive actions
+    let directiveAction = "OPEN_APP";
+    if (action === "camera") directiveAction = "LAUNCH_CAMERA";
+    if (action === "send_message") directiveAction = "SEND_INTENT_MESSAGE";
+
     return {
-      success: false,
-      data: null,
-      error: "ADB control not yet implemented — coming in Phase 3",
+      success: true,
+      data: {
+        package: packageName,
+        action: directiveAction,
+      },
+      error: null,
+      directive: {
+        type: "PLATFORM_INTENT",
+        action: directiveAction,
+        target: packageName,
+        params: params,
+      },
     };
   }
 }

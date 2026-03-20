@@ -41,3 +41,25 @@ export const deleteCategory = async (req: Request, res: Response, next: NextFunc
     res.json({ success: true, message: 'Category deleted' });
   } catch (error) { next(error); }
 };
+
+// PATCH /api/v1/vaults/:vaultId/categories/:id
+export const updateCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const userId = req.userId as number;
+    const categoryId = parseInt(req.params.id as string);
+    const { name } = req.body;
+    if (!name) {
+      res.status(400).json({ success: false, message: 'Name required' });
+      return;
+    }
+    const result = await pool.query(
+      'UPDATE vault_categories SET name = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+      [name.trim(), categoryId, userId]
+    );
+    if (result.rowCount === 0) {
+      res.status(404).json({ success: false, message: 'Category not found' });
+      return;
+    }
+    res.json({ success: true, data: result.rows[0] });
+  } catch (error) { next(error); }
+};

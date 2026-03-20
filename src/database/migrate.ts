@@ -25,6 +25,8 @@ import * as migration016 from './migrations/016_create_folders_table';
 import * as migration017 from './migrations/017_create_categories_table';
 import * as migration018 from './migrations/018_add_vault_id_to_passwords';
 import * as migration019 from './migrations/019_add_folder_category_to_notes';
+import * as migration020 from './migrations/020_add_copy_source_to_notes';
+import * as migration021 from './migrations/021_add_copy_source_to_passwords';
 
 // List of migrations in order
 const migrations = [
@@ -47,6 +49,8 @@ const migrations = [
   migration017,
   migration018,
   migration019,
+  migration020,
+  migration021,
 ];
 
 async function runMigrations() {
