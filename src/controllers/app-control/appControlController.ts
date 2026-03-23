@@ -7,7 +7,7 @@ import {
   getRegistryDetails,
 } from "../../app-control/registry";
 import { AppControlBase } from "../../app-control/AppControlBase";
-import { AdbMethod } from "../../app-control/methods/AdbMethod";
+import { PlatformMethod } from "../../app-control/methods/PlatformMethod";
 import { ApiMethod } from "../../app-control/methods/ApiMethod";
 import { SeleniumMethod } from "../../app-control/methods/SeleniumMethod";
 
@@ -54,8 +54,8 @@ const validateExecute = (
 
 const getMethodInstance = (method: string): AppControlBase => {
   switch (method) {
-    case "adb":
-      return new AdbMethod();
+    case "platform":
+      return new PlatformMethod();
     case "api":
       return new ApiMethod();
     case "selenium":
@@ -91,9 +91,16 @@ const execute = async (
 
     // Get the right method class and execute the action
     const methodInstance = getMethodInstance(controlMethod);
+
+    // Inject app name into params if missing (PlatformMethod needs it)
+    const executionParams = {
+      ...(params as Record<string, unknown> ?? {}),
+      app: appNameLower
+    };
+
     const result = await methodInstance.execute(
       action as string,
-      (params as Record<string, unknown>) ?? {}
+      executionParams
     );
 
     res.status(200).json({

@@ -7,6 +7,7 @@ const adminRouter = Router();
 
 // Admin stats
 adminRouter.get("/stats", jwtTokenVerifier, isAdmin, AdminDashboardController.getStats);
+adminRouter.get("/telemetry", jwtTokenVerifier, isAdmin, AdminDashboardController.getTelemetry);
 
 // User Management
 adminRouter.get("/users", jwtTokenVerifier, isAdmin, AdminDashboardController.getUsers);

@@ -2,11 +2,11 @@
 // When Aurex receives "open whatsapp" or "send message on telegram",
 // this registry tells us HOW to control that app.
 //
-// - adb: Android Debug Bridge — for apps on the user's phone
+// - platform: Mobile device directives — for apps on the user's phone (Flutter MethodChannel)
 // - api: Direct API integration — for services with official APIs
 // - selenium: Browser automation — for desktop web apps
 
-export type ControlMethod = "adb" | "api" | "selenium";
+export type ControlMethod = "platform" | "api" | "selenium";
 
 interface AppEntry {
   method: ControlMethod;
@@ -15,16 +15,16 @@ interface AppEntry {
 // Central registry — add new apps here as Aurex learns to control them.
 // Each entry maps an app name to the method used to control it.
 const appRegistry: Record<string, AppEntry> = {
-  whatsapp: { method: "adb" },
-  instagram: { method: "adb" },
-  snapchat: { method: "adb" },
-  facebook: { method: "adb" },
-  youtube: { method: "adb" },
-  linkedin: { method: "adb" },
+  whatsapp: { method: "platform" },
+  instagram: { method: "platform" },
+  snapchat: { method: "platform" },
+  facebook: { method: "platform" },
+  youtube: { method: "platform" },
+  linkedin: { method: "platform" },
   telegram: { method: "api" },
   discord: { method: "api" },
-  pubg: { method: "adb" },
-  clash_of_clans: { method: "adb" },
+  pubg: { method: "platform" },
+  clash_of_clans: { method: "platform" },
 };
 
 // Returns the control method for a given app, or null if unsupported

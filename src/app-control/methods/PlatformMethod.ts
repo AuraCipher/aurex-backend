@@ -1,21 +1,21 @@
 import { AppControlBase, AppControlResult } from "../AppControlBase";
 import { getAndroidPackage } from "../androidRegistry";
 
-// ADB (Android Debug Bridge) method — controls apps on the user's Android phone.
-//
+// Platform method — generates directives for the mobile (Flutter) app.
 // In the unified architecture, this method generates PLATFORM_INTENT directives
 // which the Flutter app executes locally using a platform channel.
-export class AdbMethod extends AppControlBase {
+export class PlatformMethod extends AppControlBase {
   async execute(
     action: string,
     params: Record<string, unknown>
   ): Promise<AppControlResult> {
-    const appName = params.app as string;
+    const appName = (params.app || params.appName) as string;
+
     if (!appName) {
       return {
         success: false,
         data: null,
-        error: "App name is required for ADB control",
+        error: "App name is required for platform control",
       };
     }
 

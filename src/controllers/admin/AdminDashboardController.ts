@@ -2,6 +2,18 @@ import { Request, Response, NextFunction } from "express";
 import * as AdminDashboardService from "./AdminDashboardService";
 import createHttpError from "http-errors";
 
+export const getTelemetry = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const data = await AdminDashboardService.getSystemTelemetry();
+    res.json({
+      status: "success",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getStats = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const stats = await AdminDashboardService.getAdminStats();
@@ -32,7 +44,7 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
 
 export const getUserDetail = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const userId = req.params.id;
+    const userId = req.params.id as string;
     const data = await AdminDashboardService.getUserDetail(userId);
 
     if (!data) {

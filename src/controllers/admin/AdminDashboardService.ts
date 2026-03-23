@@ -1,4 +1,43 @@
 import { pool } from "../../config/database";
+import os from "os";
+import { getRequiredEnv } from "../../config/config";
+
+export const getSystemTelemetry = async () => {
+  // 1. Database Connections
+  const dbConnections = await pool.query("SELECT count(*) FROM pg_stat_activity");
+  const maxConnections = await pool.query("show max_connections");
+  const activeCount = parseInt(dbConnections.rows[0].count);
+  const maxCount = parseInt(maxConnections.rows[0].max_connections);
+  const dbLoad = (activeCount / maxCount) * 100;
+
+  // 2. AI Service Latency
+  let aiLatency = 0;
+  try {
+    const aiUrl = getRequiredEnv("AI_SERVICE_URL") + "/health";
+    const start = Date.now();
+    const response = await fetch(aiUrl);
+    if (response.ok) {
+      aiLatency = Date.now() - start;
+    }
+  } catch (error) {
+    aiLatency = -1; // Service down
+  }
+
+  // 3. System Metrics
+  const loads = os.loadavg();
+  const cpuLoad = (loads[0] || 0) * 10; // Simple approximation
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const memUsage = ((totalMem - freeMem) / totalMem) * 100;
+
+  return {
+    db_link_load: Math.min(dbLoad * 10, 100).toFixed(1), // Scaled for HUD visualization
+    ai_svc_latency: aiLatency,
+    cpu_usage: cpuLoad.toFixed(1),
+    memory_usage: memUsage.toFixed(1),
+    uptime: os.uptime()
+  };
+};
 
 export const getAdminStats = async () => {
   const usersCount = await pool.query("SELECT COUNT(*) FROM users");
