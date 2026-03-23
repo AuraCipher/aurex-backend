@@ -12,6 +12,7 @@ import chatRouter from "./v1/chatRoutes";
 import appControlRouter from "./v1/appControlRoutes";
 import voiceRouter from "./v1/voiceRoutes";
 import healthRouter from "./healthRouter";
+import adminRouter from "./v1/admin/adminRouter";
 
 const router = Router();
 
@@ -27,6 +28,7 @@ router.use("/api/v1/vaults", vaultContainerRoutes)
 router.use("/api/v1/chat", chatRouter)
 router.use("/api/v1/app-control", appControlRouter)
 router.use("/api/v1/voice", voiceRouter)
+router.use("/api/v1/admin", adminRouter)
 router.use("/", healthRouter)
 
 export default router;
