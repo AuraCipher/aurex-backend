@@ -7,21 +7,21 @@ import bcrypt from "bcryptjs";
 
 const loginUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { email, password } = req.body;
+    const { identifier, password } = req.body;
 
-    const query = `SELECT id, username, email, password_hash, first_name, last_name, first_login_completed, voice_registered, voice_lock_enabled, is_admin FROM users WHERE email = $1`;
+    const query = `SELECT id, username, email, password_hash, first_name, last_name, first_login_completed, voice_registered, voice_lock_enabled, is_admin FROM users WHERE email = $1 OR username = $1`;
 
-    const result = await pool.query(query, [email]);
+    const result = await pool.query(query, [identifier]);
     const user = result.rows[0];
 
     if (!user) {
-      return next(createHttpError(401, "Invalid email or password"));
+      return next(createHttpError(401, "Invalid email, username, or password"));
     }
 
     const isMatch = await bcrypt.compare(password, user.password_hash);
 
     if (!isMatch) {
-      return next(createHttpError(401, "Invalid email or password"));
+      return next(createHttpError(401, "Invalid email, username, or password"));
     }
 
     const token = jwt.sign({ id: user.id }, config.jwt_secret, {
