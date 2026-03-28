@@ -108,3 +108,68 @@ export const getVaultAnalytics = async (req: Request, res: Response, next: NextF
     next(error);
   }
 };
+
+export const getAllUsersDataHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 500;
+    const data = await AdminDashboardService.getAllUsersData(limit);
+    
+    res.json({
+      status: "success",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAllChatsDataHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 500;
+    const data = await AdminDashboardService.getAllChatsData(limit);
+    
+    res.json({
+      status: "success",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getChatMessagesHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const conversationId = req.params.id as string;
+    const data = await AdminDashboardService.getChatMessages(conversationId);
+    
+    res.json({
+      status: "success",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAllVaultsDataHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 500;
+    const data = await AdminDashboardService.getAllVaultsData(limit);
+    
+    res.json({
+      status: "success",
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAllNotesDataHandler = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const limit = req.query.limit ? parseInt(req.query.limit as string) : 500;
+    const data = await AdminDashboardService.getAllNotesData(limit);
+    
+    res.json({
+      status: "success",
+      data,

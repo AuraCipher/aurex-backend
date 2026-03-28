@@ -19,4 +19,11 @@ adminRouter.get("/analytics/voice-verification", jwtTokenVerifier, isAdmin, Admi
 adminRouter.get("/analytics/notes", jwtTokenVerifier, isAdmin, AdminDashboardController.getNotesAnalytics);
 adminRouter.get("/analytics/vault", jwtTokenVerifier, isAdmin, AdminDashboardController.getVaultAnalytics);
 
+// Data Endpoints
+adminRouter.get("/data/users", jwtTokenVerifier, isAdmin, AdminDashboardController.getAllUsersDataHandler);
+adminRouter.get("/data/chats", jwtTokenVerifier, isAdmin, AdminDashboardController.getAllChatsDataHandler);
+adminRouter.get("/data/chats/:id/messages", jwtTokenVerifier, isAdmin, AdminDashboardController.getChatMessagesHandler);
+adminRouter.get("/data/vaults", jwtTokenVerifier, isAdmin, AdminDashboardController.getAllVaultsDataHandler);
+adminRouter.get("/data/notes", jwtTokenVerifier, isAdmin, AdminDashboardController.getAllNotesDataHandler);
+
 export default adminRouter;
