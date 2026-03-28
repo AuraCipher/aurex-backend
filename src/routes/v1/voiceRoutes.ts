@@ -1,8 +1,8 @@
 import { Router } from "express";
 import multer from "multer";
+import { apiLimiter } from "../../middlewares/auth/rateLimitMiddleware";
 import { jwtTokenVerifier } from "../../middlewares/auth/signIn/jwtTokenVerifierMiddleware";
-import {
-  registerVoice,
+import { registerCalibration, finalizeRegistration, registerVoice,
   verifyVoice,
   resetVoice,
   toggleVoiceLock,
@@ -51,6 +51,39 @@ voiceRouter.post(
     { name: "audio3", maxCount: 1 },
   ]),
   registerVoice
+);
+
+// POST /api/v1/voice/register-calibration
+voiceRouter.post(
+  "/register-calibration",
+  apiLimiter,
+  jwtTokenVerifier,
+  upload.fields([
+    { name: "audio1", maxCount: 1 },
+    { name: "audio2", maxCount: 1 },
+    { name: "audio3", maxCount: 1 },
+    { name: "audio4", maxCount: 1 },
+    { name: "audio5", maxCount: 1 },
+    { name: "audio6", maxCount: 1 },
+    { name: "audio7", maxCount: 1 },
+    { name: "audio8", maxCount: 1 },
+  ]),
+  registerCalibration
+);
+
+// POST /api/v1/voice/finalize-registration
+voiceRouter.post(
+  "/finalize-registration",
+  apiLimiter,
+  jwtTokenVerifier,
+  upload.fields([
+    { name: "audio1", maxCount: 1 },
+    { name: "audio2", maxCount: 1 },
+    { name: "audio3", maxCount: 1 },
+    { name: "audio4", maxCount: 1 },
+    { name: "audio5", maxCount: 1 },
+  ]),
+  finalizeRegistration
 );
 
 // POST /api/v1/voice/verify — verify voice against stored embedding

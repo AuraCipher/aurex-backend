@@ -28,6 +28,7 @@ import * as migration019 from './migrations/019_add_folder_category_to_notes';
 import * as migration020 from './migrations/020_add_copy_source_to_notes';
 import * as migration021 from './migrations/021_add_copy_source_to_passwords';
 import * as migration022 from './migrations/022_add_is_admin_to_users';
+import * as migration023 from './migrations/023_voice_speechbrain_schema';
 
 // List of migrations in order
 const migrations = [
@@ -53,6 +54,7 @@ const migrations = [
   migration020,
   migration021,
   migration022,
+  migration023,
 ];
 
 async function runMigrations() {

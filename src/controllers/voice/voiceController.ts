@@ -330,4 +330,208 @@ export const changePassphrase = async (req: Request, res: Response, next: NextFu
   }
 };
 
+
+
+// ── POST /api/v1/voice/register-calibration ──
+export const registerCalibration = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.userId;
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+    const { language, passphrase } = req.body;
+
+    if (!files || !files.audio1) {
+      return next(createHttpError(400, "At least one audio file (audio1) is required"));
+    }
+    if (!language || !['en', 'ur'].includes(language)) {
+      return next(createHttpError(400, "Valid language ('en' or 'ur') is required"));
+    }
+    if (!passphrase || passphrase.trim().length === 0) {
+      return next(createHttpError(400, "Passphrase is required"));
+    }
+
+    const form = new FormData();
+    let sampleCount = 0;
+    
+    // Add audio1 through audio8 if present
+    for (let i = 1; i <= 8; i++) {
+      const audioArray = files[`audio${i}`];
+      if (audioArray && audioArray[0]) {
+        const audio = audioArray[0];
+        const audioBlob = new Blob([new Uint8Array(audio.buffer)], { type: audio.mimetype || "audio/wav" });
+        form.append(`audio${i}`, audioBlob, audio.originalname || `sample${i}.wav`);
+        sampleCount++;
+      }
+    }
+
+    form.append("language", language);
+    form.append("passphrase", passphrase.trim());
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60_000);
+
+    let aiResult: {
+      calibration_embedding_b64: string;
+      transcription: string;
+    };
+
+    try {
+      const response = await fetch(`${config.ai_service_url}/voice/register-calibration`, {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`AI service error ${response.status}: ${errorText}`);
+      }
+
+      aiResult = (await response.json()) as typeof aiResult;
+    } catch (fetchError: unknown) {
+      clearTimeout(timeout);
+      if (fetchError instanceof Error && fetchError.name === "AbortError") {
+        return next(createHttpError(503, "AI service timeout"));
+      }
+      return next(createHttpError(503, `AI service unavailable: ${fetchError}`));
+    }
+
+    const embeddingBuffer = Buffer.from(aiResult.calibration_embedding_b64, "base64");
+
+    await pool.query(
+      `UPDATE users SET
+        voice_calibration_embedding_bytes = $1,
+        voice_calibration_samples = $2,
+        voice_language = $3
+      WHERE id = $4`,
+      [embeddingBuffer, sampleCount, language, userId]
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Calibration completed successfully",
+      transcription: aiResult.transcription,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ── POST /api/v1/voice/finalize-registration ──
+export const finalizeRegistration = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.userId;
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+    const { passphrase } = req.body;
+
+    if (!files || !files.audio1) {
+      return next(createHttpError(400, "At least one audio file (audio1) is required"));
+    }
+    if (!passphrase || passphrase.trim().length === 0) {
+      return next(createHttpError(400, "Passphrase is required"));
+    }
+
+    // Fetch user's calibration embedding and language
+    const userResult = await pool.query(
+      `SELECT voice_calibration_embedding_bytes, voice_calibration_samples, voice_language
+       FROM users WHERE id = $1`,
+      [userId]
+    );
+
+    if (userResult.rows.length === 0 || !userResult.rows[0].voice_calibration_embedding_bytes) {
+      return next(createHttpError(400, "No calibration data found. Please complete calibration first."));
+    }
+
+    const calibrationEmbeddingB64 = (userResult.rows[0].voice_calibration_embedding_bytes as Buffer).toString("base64");
+    const calibrationSamples = userResult.rows[0].voice_calibration_samples;
+    const language = userResult.rows[0].voice_language;
+
+    const form = new FormData();
+    let sampleCount = 0;
+
+    for (let i = 1; i <= 5; i++) {
+      const audioArray = files[`audio${i}`];
+      if (audioArray && audioArray[0]) {
+        const audio = audioArray[0];
+        const audioBlob = new Blob([new Uint8Array(audio.buffer)], { type: audio.mimetype || "audio/wav" });
+        form.append(`audio${i}`, audioBlob, audio.originalname || `sample${i}.wav`);
+        sampleCount++;
+      }
+    }
+
+    form.append("passphrase", passphrase.trim());
+    form.append("calibration_embedding_b64", calibrationEmbeddingB64);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60_000);
+
+    let aiResult: {
+      final_embedding_b64: string;
+      transcription: string;
+    };
+
+    try {
+      const response = await fetch(`${config.ai_service_url}/voice/finalize-registration`, {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`AI service error ${response.status}: ${errorText}`);
+      }
+
+      aiResult = (await response.json()) as typeof aiResult;
+    } catch (fetchError: unknown) {
+      clearTimeout(timeout);
+      if (fetchError instanceof Error && fetchError.name === "AbortError") {
+        return next(createHttpError(503, "AI service timeout"));
+      }
+      return next(createHttpError(503, `AI service unavailable: ${fetchError}`));
+    }
+
+    const finalEmbeddingBuffer = Buffer.from(aiResult.final_embedding_b64, "base64");
+
+    await pool.query(
+      `UPDATE users SET
+        voice_embedding_bytes = $1,
+        voice_passphrase = $2,
+        voice_passphrase_text = $2,
+        voice_registered = TRUE,
+        voice_registered_at = NOW(),
+        voice_passphrase_samples = $3,
+        voice_calibration_embedding_bytes = NULL
+      WHERE id = $4`,
+      [finalEmbeddingBuffer, passphrase.trim(), sampleCount, userId]
+    );
+
+    await pool.query(
+      `INSERT INTO voice_registrations 
+       (user_id, passphrase_used, status, device_info, engine, calibration_samples, passphrase_samples, language)
+       VALUES ($1, $2, 'completed', $3, 'ecapa-tdnn', $4, $5, $6)`,
+      [userId, passphrase.trim(), req.headers["user-agent"] || null, calibrationSamples, sampleCount, language]
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Registration finalized successfully",
+      transcription: aiResult.transcription,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export { registerVoice, verifyVoice, resetVoice };
