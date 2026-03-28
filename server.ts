@@ -18,26 +18,44 @@ const startServer = async () => {
     const GREEN = '\x1b[32m';
     const MAGENTA = '\x1b[35m';
     const WHITE = '\x1b[37m';
+    const DIM = '\x1b[2m';
 
     const PORT = config.port || 9000;
     app.listen(PORT, () => {
-      console.log(`
-${BOLD}${RED}
-    ___    __  ______  _______  _  __
-   /   |  / / / / __ \\/ ____/ |/ |/ /
-  / /| | / / / / /_/ / __/  |   / /
- / ___ |/ /_/ / _, _/ /___ /   /
-/_/  |_|\\____/_/ |_/_____//_/|_/
-${RESET}
-${BOLD}${CYAN}╔════════════════════════════════════════════╗${RESET}
-${BOLD}${CYAN}║${RESET}  ${BOLD}${ORANGE}AUREX BACKEND${RESET}  ${WHITE}—${RESET}  ${GREEN}RUNNING${RESET}                ${BOLD}${CYAN}║${RESET}
-${BOLD}${CYAN}║${RESET}  ${WHITE}Port    :${RESET}  ${MAGENTA}${PORT}${RESET}                             ${BOLD}${CYAN}║${RESET}
-${BOLD}${CYAN}║${RESET}  ${WHITE}Mode    :${RESET}  ${ORANGE}${config.nodeEnv || 'development'}${RESET}                        ${BOLD}${CYAN}║${RESET}
-${BOLD}${CYAN}║${RESET}  ${WHITE}Database:${RESET}  ${GREEN}connected ✓${RESET}                       ${BOLD}${CYAN}║${RESET}
-${BOLD}${CYAN}║${RESET}  ${WHITE}AI Model:${RESET}  ${BLUE}llama-3.3-70b-versatile${RESET}            ${BOLD}${CYAN}║${RESET}
-${BOLD}${CYAN}╚════════════════════════════════════════════╝${RESET}
-${BOLD}${BLUE}📡 Listening for requests...${RESET}
-`);
+      const art = `${BOLD}${RED}    ___   __  ______  _______  __
+   /   | / / / / __ \\/ ____/ |/ /
+  / /| |/ / / / /_/ / __/  |   /
+ / ___ / /_/ / _, _/ /___ /   |
+/_/  |_\\____/_/ |_/_____//_/|_|${RESET}`;
+
+      const titleText = "🚀 AUREX BACKEND — RUNNING";
+
+      const details = [
+        { key: "Port", val: PORT.toString(), color: MAGENTA },
+        { key: "Mode", val: config.nodeEnv || "development", color: ORANGE },
+        { key: "Database", val: "connected ✓", color: GREEN },
+        { key: "AI Model", val: "llama-3.3-70b-versatile", color: BLUE },
+      ];
+
+      let maxLen = titleText.length;
+      details.forEach(d => {
+        maxLen = Math.max(maxLen, 12 + d.val.length);
+      });
+
+      const w = maxLen + 4; // Total inner width
+      const topBorder = `${DIM}${CYAN}╭${'─'.repeat(w)}╮${RESET}`;
+      const midBorder = `${DIM}${CYAN}├${'─'.repeat(w)}┤${RESET}`;
+      const botBorder = `${DIM}${CYAN}╰${'─'.repeat(w)}╯${RESET}`;
+
+      const titleLine = `${DIM}${CYAN}│${RESET}  ${BOLD}${WHITE}${titleText}${RESET}${' '.repeat(w - titleText.length - 2)}${DIM}${CYAN}│${RESET}`;
+
+      const detailLines = details.map(d => {
+        const keyPad = d.key.padEnd(10);
+        const valPad = d.val.padEnd(w - 16);
+        return `${DIM}${CYAN}│${RESET}  ${DIM}${keyPad}${RESET}: ${d.color}${valPad}${RESET}  ${DIM}${CYAN}│${RESET}`;
+      });
+
+      console.log(`\n${art}\n\n${topBorder}\n${titleLine}\n${midBorder}\n${detailLines.join('\n')}\n${botBorder}\n${BOLD}${BLUE}📡 Listening for requests...${RESET}\n`);
     });
   }catch (error) {
     console.error("Error starting server:", error); 
