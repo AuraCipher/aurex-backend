@@ -173,3 +173,8 @@ export const getAllNotesDataHandler = async (req: Request, res: Response, next: 
     res.json({
       status: "success",
       data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
