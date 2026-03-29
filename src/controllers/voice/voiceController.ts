@@ -475,8 +475,12 @@ export const finalizeRegistration = async (
     const timeout = setTimeout(() => controller.abort(), 60_000);
 
     let aiResult: {
-      final_embedding_b64: string;
+      success: boolean;
+      embedding_b64: string;
       transcription: string;
+      calibration_samples: number;
+      passphrase_samples: number;
+      embedding_dim: number;
     };
 
     try {
@@ -502,7 +506,11 @@ export const finalizeRegistration = async (
       return next(createHttpError(503, `AI service unavailable: ${fetchError}`));
     }
 
-    const finalEmbeddingBuffer = Buffer.from(aiResult.final_embedding_b64, "base64");
+    if (!aiResult.embedding_b64) {
+      return next(createHttpError(500, "AI service returned no embedding. Registration failed."));
+    }
+
+    const finalEmbeddingBuffer = Buffer.from(aiResult.embedding_b64, "base64");
 
     await pool.query(
       `UPDATE users SET
