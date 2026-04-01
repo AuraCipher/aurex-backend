@@ -42,6 +42,7 @@ vaultRouter.patch("/bulk/move/folder", bulkMoveFolder);
 vaultRouter.patch("/bulk/move/category", bulkMoveCategory);
 vaultRouter.patch("/bulk/move/vault", bulkMoveVault);
 vaultRouter.post("/bulk/copy/folder", bulkCopyFolder);
+vaultRouter.post("/bulk/copy/category", bulkCopyCategory);
 vaultRouter.post("/bulk/copy/vault", bulkCopyVault);
 
 // Single entry move/copy — these use :id so AFTER bulk routes

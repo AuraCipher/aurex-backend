@@ -36,12 +36,16 @@ const notesRouter = Router();
 // Every notes route requires a valid JWT + rate limit — no anonymous access
 notesRouter.use(jwtTokenVerifier, apiLimiter);
 
-// Move/copy bulk — MUST be before /:id routes
+// Bulk operations — MUST be before /:id routes to prevent Express matching "folders" as an :id
 notesRouter.patch("/move/folder", moveNotesByFolder);
 notesRouter.patch("/move/category", moveNotesByCategory);
+notesRouter.patch("/folders/rename", renameFolder);
+notesRouter.patch("/categories/rename", renameCategory);
 notesRouter.post("/copy/folder", copyNotesByFolder);
 notesRouter.post("/copy/category", copyNotesByCategory);
 notesRouter.post("/:id/copy", copySingleNote);
+notesRouter.delete("/folders/delete", deleteFolder);
+notesRouter.delete("/categories/delete", deleteCategory);
 
 // GET /api/v1/notes/search?q=keyword  (must be above /:id to avoid collision)
 notesRouter.get("/search", validateSearchQuery, search);
@@ -63,11 +67,5 @@ notesRouter.delete("/:id", validateNoteIdParam, remove);
 
 // PATCH /api/v1/notes/:id/pin — pin or unpin a note
 notesRouter.patch("/:id/pin", validateNoteIdParam, validatePinNote, pin);
-
-// Bulk updates for organization
-notesRouter.patch("/folders/rename", renameFolder);
-notesRouter.patch("/categories/rename", renameCategory);
-notesRouter.delete("/folders/delete", deleteFolder);
-notesRouter.delete("/categories/delete", deleteCategory);
 
 export default notesRouter;
