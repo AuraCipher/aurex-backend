@@ -24,6 +24,15 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
       return next(createHttpError(401, "Invalid email, username, or password"));
     }
 
+    if (!user.first_login_completed) {
+      await pool.query(
+        'UPDATE users SET first_login_completed = TRUE WHERE id = $1',
+        [user.id]
+      );
+      // Update local object for the response
+      user.first_login_completed = true;
+    }
+
     const token = jwt.sign({ id: user.id }, config.jwt_secret, {
       expiresIn: "7d",
     });

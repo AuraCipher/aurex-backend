@@ -31,35 +31,54 @@ import * as migration022 from './migrations/022_add_is_admin_to_users';
 import * as migration023 from './migrations/023_voice_speechbrain_schema';
 import * as migration024 from './migrations/024_add_calibration_embedding_bytes';
 import * as migration025 from './migrations/025_add_voice_threshold';
+import * as migration026 from './migrations/026_db_cleanup';
+import * as mergedSchema from './migrations/B_migration/migrations_001_to_025';
+
+// Define the name for the merged migration to match the production logic
+const mergedMigration = {
+  name: 'migrations_001_to_025',
+  up: mergedSchema.up
+};
+
+// Check for production migration mode
+const isProduction = process.env.AUREX_MIGRATION_MODE === 'production';
 
 // List of migrations in order
-const migrations = [
-  migration001,
-  migration002,
-  migration003,
-  migration004,
-  migration005,
-  migration006,
-  migration007,
-  migration008,
-  migration009,
-  migration010,
-  migration011,
-  migration012,
-  migration013,
-  migration014,
-  migration015,
-  migration016,
-  migration017,
-  migration018,
-  migration019,
-  migration020,
-  migration021,
-  migration022,
-  migration023,
-  migration024,
-  migration025,
-];
+const migrations = isProduction
+  ? [
+      // Fresh install: one merged schema file then 026+
+      mergedMigration,
+      migration026,
+    ]
+  : [
+      // Dev/existing install: all individual files then 026+
+      migration001,
+      migration002,
+      migration003,
+      migration004,
+      migration005,
+      migration006,
+      migration007,
+      migration008,
+      migration009,
+      migration010,
+      migration011,
+      migration012,
+      migration013,
+      migration014,
+      migration015,
+      migration016,
+      migration017,
+      migration018,
+      migration019,
+      migration020,
+      migration021,
+      migration022,
+      migration023,
+      migration024,
+      migration025,
+      migration026,
+    ];
 
 async function runMigrations() {
   try {

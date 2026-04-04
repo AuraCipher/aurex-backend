@@ -88,12 +88,11 @@ const registerVoice = async (
     await pool.query(
       `UPDATE users SET
         voice_embedding_bytes = $1,
-        voice_passphrase_text = $2,
-        voice_passphrase = $3,
+        voice_passphrase = $2,
         voice_registered = TRUE,
         voice_registered_at = NOW()
-      WHERE id = $4`,
-      [embeddingBuffer, aiResult.transcription, passphrase.trim(), userId]
+      WHERE id = $3`,
+      [embeddingBuffer, passphrase.trim(), userId]
     );
 
     // SQL: log the registration event
@@ -131,7 +130,7 @@ const verifyVoice = async (
 
     // SQL: fetch stored embedding and passphrase for this user
     const userResult = await pool.query(
-      `SELECT voice_embedding_bytes, voice_passphrase
+      `SELECT voice_embedding_bytes, voice_passphrase, voice_threshold
        FROM users WHERE id = $1 AND voice_registered = TRUE`,
       [userId]
     );
@@ -142,6 +141,7 @@ const verifyVoice = async (
 
     const storedEmbedding = userResult.rows[0].voice_embedding_bytes as Buffer;
     const storedPassphrase = userResult.rows[0].voice_passphrase as string;
+    const userThreshold = userResult.rows[0].voice_threshold ?? 0.72;
 
     // Forward audio + stored embedding to FastAPI /voice/verify using native FormData
     const form = new FormData();
@@ -150,6 +150,7 @@ const verifyVoice = async (
     // Send stored embedding as base64 so FastAPI can decode and compare
     form.append("stored_embedding_b64", storedEmbedding.toString("base64"));
     form.append("stored_passphrase", storedPassphrase);
+    form.append("threshold", String(userThreshold));
 
     const abortController = new AbortController();
     const timeout = setTimeout(() => abortController.abort(), 30_000);
@@ -222,7 +223,6 @@ const resetVoice = async (
     await pool.query(
       `UPDATE users SET
         voice_embedding_bytes = NULL,
-        voice_passphrase_text = NULL,
         voice_passphrase = NULL,
         voice_registered = FALSE,
         voice_registered_at = NULL
@@ -318,10 +318,9 @@ export const changePassphrase = async (req: Request, res: Response, next: NextFu
     // Update only the passphrase text — keep existing embedding
     await pool.query(
       `UPDATE users SET
-        voice_passphrase = $1,
-        voice_passphrase_text = $2
-       WHERE id = $3`,
-      [passphrase.trim(), passphrase.trim(), userId]
+        voice_passphrase = $1
+       WHERE id = $2`,
+      [passphrase.trim(), userId]
     );
 
     res.json({ success: true, message: 'Passphrase updated successfully' });
@@ -516,7 +515,6 @@ export const finalizeRegistration = async (
       `UPDATE users SET
         voice_embedding_bytes = $1,
         voice_passphrase = $2,
-        voice_passphrase_text = $2,
         voice_registered = TRUE,
         voice_registered_at = NOW(),
         voice_passphrase_samples = $3,
@@ -526,9 +524,9 @@ export const finalizeRegistration = async (
     );
 
     await pool.query(
-      `INSERT INTO voice_registrations 
+      `INSERT INTO voice_registrations
        (user_id, passphrase_used, status, device_info, engine, calibration_samples, passphrase_samples, language)
-       VALUES ($1, $2, 'completed', $3, 'ecapa-tdnn', $4, $5, $6)`,
+       VALUES ($1, $2, 'completed', $3, 'wespeaker-resnet221', $4, $5, $6)`,
       [userId, passphrase.trim(), req.headers["user-agent"] || null, calibrationSamples, sampleCount, language]
     );
 
