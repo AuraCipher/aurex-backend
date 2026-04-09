@@ -21,7 +21,7 @@ const startServer = async () => {
     const DIM = '\x1b[2m';
 
     const PORT = config.port || 9000;
-    app.listen(PORT, () => {
+    app.listen(Number(PORT), "0.0.0.0", () => {
       const art = `${BOLD}${RED}    ___   __  ______  _______  __
    /   | / / / / __ \\/ ____/ |/ /
   / /| |/ / / / /_/ / __/  |   /
