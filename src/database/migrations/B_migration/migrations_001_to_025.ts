@@ -79,7 +79,7 @@ export async function up(pool: Pool): Promise<void> {
       voice_passphrase_samples        INTEGER DEFAULT 0,
 
       -- Per-user adaptive similarity threshold
-      voice_threshold                 FLOAT DEFAULT 0.72
+      voice_threshold                 FLOAT DEFAULT 0.65
     );
 
     CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);

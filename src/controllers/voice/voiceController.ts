@@ -141,7 +141,7 @@ const verifyVoice = async (
 
     const storedEmbedding = userResult.rows[0].voice_embedding_bytes as Buffer;
     const storedPassphrase = userResult.rows[0].voice_passphrase as string;
-    const userThreshold = userResult.rows[0].voice_threshold ?? 0.72;
+    const userThreshold = userResult.rows[0].voice_threshold ?? 0.65;
 
     // Forward audio + stored embedding to FastAPI /voice/verify using native FormData
     const form = new FormData();

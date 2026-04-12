@@ -1,0 +1,2 @@
+- [Voice Threshold](project_voice_threshold.md) — Voice similarity threshold is standardized at 0.65.
+- [Bottom Navigation Removal](feedback_ui_bottom_nav.md) — Removed BottomNavigationBar to fix overflows and favor immersive UI.

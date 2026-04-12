@@ -32,6 +32,7 @@ import * as migration023 from './migrations/023_voice_speechbrain_schema';
 import * as migration024 from './migrations/024_add_calibration_embedding_bytes';
 import * as migration025 from './migrations/025_add_voice_threshold';
 import * as migration026 from './migrations/026_db_cleanup';
+import * as migration027 from './migrations/027_update_voice_threshold_to_65';
 import * as mergedSchema from './migrations/B_migration/migrations_001_to_025';
 
 // Define the name for the merged migration to match the production logic
@@ -49,6 +50,7 @@ const migrations = isProduction
       // Fresh install: one merged schema file then 026+
       mergedMigration,
       migration026,
+      migration027,
     ]
   : [
       // Dev/existing install: all individual files then 026+
@@ -78,6 +80,7 @@ const migrations = isProduction
       migration024,
       migration025,
       migration026,
+      migration027,
     ];
 
 async function runMigrations() {
