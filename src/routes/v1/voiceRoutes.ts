@@ -8,6 +8,7 @@ import { registerCalibration, finalizeRegistration, registerVoice,
   toggleVoiceLock,
   getVoiceHistory,
   changePassphrase,
+  transcribeAudio,
 } from "../../controllers/voice/voiceController";
 
 const voiceRouter = Router();
@@ -106,5 +107,13 @@ voiceRouter.get("/history", jwtTokenVerifier, getVoiceHistory);
 
 // PATCH /api/v1/voice/passphrase — update voice passphrase text
 voiceRouter.patch("/passphrase", jwtTokenVerifier, changePassphrase);
+
+// POST /api/v1/voice/stt — transcribe audio for voice chat always-listening mode
+voiceRouter.post(
+  "/stt",
+  jwtTokenVerifier,
+  upload.single("audio"),
+  transcribeAudio
+);
 
 export default voiceRouter;

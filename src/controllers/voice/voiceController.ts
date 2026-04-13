@@ -540,4 +540,59 @@ export const finalizeRegistration = async (
   }
 };
 
-export { registerVoice, verifyVoice, resetVoice };
+// ── POST /api/v1/voice/stt — transcribe audio to text for voice chat mode ──
+const transcribeAudio = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const file = req.file;
+
+    if (!file) {
+      return next(createHttpError(400, "Audio file is required"));
+    }
+
+    // Forward to FastAPI /voice/stt
+    const form = new FormData();
+    const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
+    form.append("audio", audioBlob, file.originalname || "voice.wav");
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+
+    let aiResult: { success: boolean; transcription: string };
+
+    try {
+      const response = await fetch(`${config.ai_service_url}/voice/stt`, {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`AI service error ${response.status}: ${errorText}`);
+      }
+
+      aiResult = (await response.json()) as { success: boolean; transcription: string };
+    } catch (fetchError: unknown) {
+      clearTimeout(timeout);
+      if (fetchError instanceof Error && fetchError.name === "AbortError") {
+        return next(createHttpError(503, "STT service timeout"));
+      }
+      return next(createHttpError(503, "STT service unavailable"));
+    }
+
+    res.status(200).json({
+      success: true,
+      transcription: aiResult.transcription || "",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export { registerVoice, verifyVoice, resetVoice, transcribeAudio };
