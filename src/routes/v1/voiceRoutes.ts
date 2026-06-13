@@ -91,6 +91,7 @@ voiceRouter.post(
 // Expects multipart form: audio (file)
 voiceRouter.post(
   "/verify",
+  apiLimiter,
   jwtTokenVerifier,
   upload.single("audio"),
   verifyVoice
