@@ -1,30 +1,21 @@
 import { Router } from "express";
-import dashboardRouter from "./v1/dashboardRouter";
-import createUserRouter from "./v1/auth/createUserRouter";
-import loginRouter from "./v1/auth/loginRouter";
-import getMeRouter from "./v1/auth/getMeRouter";
-import updateProfileRouter from "./v1/auth/updateProfileRouter";
-import changePasswordRouter from "./v1/auth/changePasswordRouter";
-import vaultContainerRoutes from './v1/vault/vaultContainerRoutes';
-import notesRouter from "./v1/notesRoutes";
-import vaultRouter from "./v1/vaultRoutes";
-import chatRouter from "./v1/chatRoutes";
-import appControlRouter from "./v1/appControlRoutes";
-import voiceRouter from "./v1/voiceRoutes";
 import healthRouter from "./healthRouter";
-import adminRouter from "./v1/admin/adminRouter";
+import dashboardRouter from "../modules/dashboard/v1/routes";
+import authRouter from "../modules/auth/v1/routes";
+import { vaultEntryRouter, vaultContainerRouter } from "../modules/vault/v1/routes";
+import notesRouter from "../modules/notes/v1/routes";
+import chatRouter from "../modules/chat/v1/routes";
+import appControlRouter from "../modules/app-control/v1/routes";
+import voiceRouter from "../modules/voice/v1/routes";
+import adminRouter from "../modules/admin/v1/routes";
 
 const router = Router();
 
-router.use("/api/v1/auth", loginRouter)
-router.use("/api/v1/auth", createUserRouter)
-router.use("/api/v1/auth", getMeRouter);
-router.use("/api/v1/auth", updateProfileRouter);
-router.use("/api/v1/auth", changePasswordRouter);
+router.use("/api/v1/auth", authRouter)
 router.use("/api/v1/", dashboardRouter)
 router.use("/api/v1/notes", notesRouter)
-router.use("/api/v1/vault", vaultRouter)
-router.use("/api/v1/vaults", vaultContainerRoutes)
+router.use("/api/v1/vault", vaultEntryRouter)
+router.use("/api/v1/vaults", vaultContainerRouter)
 router.use("/api/v1/chat", chatRouter)
 router.use("/api/v1/app-control", appControlRouter)
 router.use("/api/v1/voice", voiceRouter)
@@ -32,6 +23,3 @@ router.use("/api/v1/admin", adminRouter)
 router.use("/", healthRouter)
 
 export default router;
-
-
-

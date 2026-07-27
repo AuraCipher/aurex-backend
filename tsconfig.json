@@ -10,7 +10,7 @@
     "types": ["node", "express", "multer"],
 
     //Type declaration
-      "typeRoots": ["./src/types", "./node_modules/@types"],   
+      "typeRoots": ["./src/shared/types", "./src/types", "./node_modules/@types"],
 
 
     // Import/Export Settings

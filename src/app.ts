@@ -2,7 +2,7 @@ import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
-import { config } from "./config/config";
+import { config } from "./shared/config/config";
 import routes from "./routes";
 import globalErrorHandler from "./middlewares/globalErrorHandler";
 

@@ -1,7 +1,7 @@
 import app from "./src/app";
 import dotenv from "dotenv";
-import { config } from "./src/config/config";
-import { testDatabaseConnection } from "./src/config/database"
+import { config } from "./src/shared/config/config";
+import { testDatabaseConnection } from "./src/shared/db/pool"
 dotenv.config();
 
 const startServer = async () => {

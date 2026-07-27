@@ -1,4 +1,4 @@
-import { pool } from '../config/database';
+import { pool } from '../shared/db/pool';
 import { getLastMigration, removeMigration } from './migration-tracker';
 
 // Import all migrations (for down functions)

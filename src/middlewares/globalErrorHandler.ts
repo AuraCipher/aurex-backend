@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { HttpError } from "http-errors";
-import { config } from "../config/config";
+import { config } from "../shared/config/config";
 
 
 const globalErrorHandler= (
