@@ -5,6 +5,7 @@ declare global {
     interface Request {
       userId?: number;
       traceId?: string;
+      tokenRid?: string | undefined;
       user?: {
         id: number;
         email: string;

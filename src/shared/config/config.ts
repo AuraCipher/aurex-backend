@@ -29,6 +29,9 @@ const _config = {
   audit_log_dir: process.env.AUDIT_LOG_DIR || "./logs/audit",
   cert_dir: process.env.CERT_DIR || "./certs",
   nonce_cleanup_interval: parseInt(process.env.NONCE_CLEANUP_INTERVAL_MS || "300000", 10),
+  // RS256 key paths (optional - falls back to HS256 if keys not found)
+  service_auth_private_key_path: process.env.SERVICE_AUTH_PRIVATE_KEY_PATH || "./certs/service-auth-private.pem",
+  service_auth_public_key_path: process.env.SERVICE_AUTH_PUBLIC_KEY_PATH || "./certs/service-auth-public.pem",
 };
 
 export const config = Object.freeze(_config);

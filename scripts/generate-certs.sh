@@ -71,4 +71,13 @@ chmod 600 "$CERT_DIR_AI"/*-key.pem
 chmod 644 "$CERT_DIR_BACKEND"/*.pem
 chmod 644 "$CERT_DIR_AI"/*.pem
 
+# 5. Generate RS256 service-auth keypair
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
+  -out "$CERT_DIR_BACKEND/service-auth-private.pem"
+openssl pkey -in "$CERT_DIR_BACKEND/service-auth-private.pem" \
+  -pubout -out "$CERT_DIR_BACKEND/service-auth-public.pem"
+cp "$CERT_DIR_BACKEND/service-auth-public.pem" "$CERT_DIR_AI/service-auth-public.pem"
+chmod 600 "$CERT_DIR_BACKEND/service-auth-private.pem"
+chmod 644 "$CERT_DIR_BACKEND/service-auth-public.pem" "$CERT_DIR_AI/service-auth-public.pem"
+
 echo "mTLS certificates generated successfully."

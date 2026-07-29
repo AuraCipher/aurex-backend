@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { dualAuth } from "../../service-auth/v1/serviceAuthMiddleware";
+import { requireRid } from "../../service-auth/v1/requireRidMiddleware";
 import { apiLimiter } from "../../../middlewares/apiRateLimit";
 import {
   validateCreateNote,
@@ -43,7 +44,7 @@ notesRouter.patch("/folders/rename", renameFolder);
 notesRouter.patch("/categories/rename", renameCategory);
 notesRouter.post("/copy/folder", copyNotesByFolder);
 notesRouter.post("/copy/category", copyNotesByCategory);
-notesRouter.post("/:id/copy", copySingleNote);
+notesRouter.post("/:id/copy", requireRid(req => req.params.id!.toString()), copySingleNote);
 notesRouter.delete("/folders/delete", deleteFolder);
 notesRouter.delete("/categories/delete", deleteCategory);
 
@@ -54,18 +55,18 @@ notesRouter.get("/search", validateSearchQuery, search);
 notesRouter.get("/", getAll);
 
 // GET  /api/v1/notes/:id     — single note
-notesRouter.get("/:id", validateNoteIdParam, getOne);
+notesRouter.get("/:id", validateNoteIdParam, requireRid(req => req.params.id!.toString()), getOne);
 
 // POST /api/v1/notes         — create a note
 notesRouter.post("/", validateCreateNote, create);
 
 // PATCH /api/v1/notes/:id    — update fields on a note
-notesRouter.patch("/:id", validateNoteIdParam, validateUpdateNote, update);
+notesRouter.patch("/:id", validateNoteIdParam, validateUpdateNote, requireRid(req => req.params.id!.toString()), update);
 
 // DELETE /api/v1/notes/:id   — soft delete a note
-notesRouter.delete("/:id", validateNoteIdParam, remove);
+notesRouter.delete("/:id", validateNoteIdParam, requireRid(req => req.params.id!.toString()), remove);
 
 // PATCH /api/v1/notes/:id/pin — pin or unpin a note
-notesRouter.patch("/:id/pin", validateNoteIdParam, validatePinNote, pin);
+notesRouter.patch("/:id/pin", validateNoteIdParam, validatePinNote, requireRid(req => req.params.id!.toString()), pin);
 
 export default notesRouter;

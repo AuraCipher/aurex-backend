@@ -1,10 +1,33 @@
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import { config } from "../../../shared/config/config";
 import { pool } from "../../../shared/db/pool";
 import { constantTimeCompare } from "../../../shared/crypto/constantTimeCompare";
 import { CapabilityTokenPayload } from "./serviceAuthTypes";
 import { writeAuditEntry } from "./auditService";
+
+// ── RSA key loading for RS256 ──────────────────────────────────────
+let _rsaPrivateKey: string | null = null;
+let _rsaPublicKey: string | null = null;
+
+try {
+  const privPath = path.resolve(config.service_auth_private_key_path);
+  if (fs.existsSync(privPath)) {
+    _rsaPrivateKey = fs.readFileSync(privPath, "utf8");
+    console.log("serviceAuth: loaded RSA private key for RS256 signing");
+  } else {
+    console.warn("serviceAuth: no RSA private key found, will use HS256");
+  }
+  const pubPath = path.resolve(config.service_auth_public_key_path);
+  if (fs.existsSync(pubPath)) {
+    _rsaPublicKey = fs.readFileSync(pubPath, "utf8");
+    console.log("serviceAuth: loaded RSA public key for RS256 verification");
+  }
+} catch (err) {
+  console.warn("serviceAuth: failed to load RSA keys, will use HS256:", (err as Error).message);
+}
 
 /**
  * Issue a signed capability token for service-to-service auth.
@@ -30,7 +53,9 @@ export function issueCapabilityToken(
   };
   if (rid) payload.rid = rid;
 
-  const token = jwt.sign(payload, config.service_auth_secret, { algorithm: "HS256" });
+  const token = _rsaPrivateKey
+    ? jwt.sign(payload, _rsaPrivateKey, { algorithm: "RS256" })
+    : jwt.sign(payload, config.service_auth_secret, { algorithm: "HS256" });
 
   // Insert nonce asynchronously — fire and forget for token issuance
   const expiresAt = new Date((exp - 10) * 1000);
@@ -66,7 +91,18 @@ export async function verifyCapabilityToken(
   expectedScope: string
 ): Promise<{ valid: boolean; payload?: CapabilityTokenPayload; reason?: string }> {
   try {
-    const decoded = jwt.verify(token, config.service_auth_secret, { algorithms: ["HS256"] }) as CapabilityTokenPayload;
+    let decoded: CapabilityTokenPayload;
+    try {
+      // Try RS256 first if we have the public key loaded
+      if (_rsaPublicKey) {
+        decoded = jwt.verify(token, _rsaPublicKey, { algorithms: ["RS256"] }) as CapabilityTokenPayload;
+      } else {
+        decoded = jwt.verify(token, config.service_auth_secret, { algorithms: ["HS256"] }) as CapabilityTokenPayload;
+      }
+    } catch (rsErr) {
+      // Fallback to HS256 for tokens signed before the migration
+      decoded = jwt.verify(token, config.service_auth_secret, { algorithms: ["HS256"] }) as CapabilityTokenPayload;
+    }
 
     // 1. Check issuer
     if (decoded.iss !== "aurex-backend") {

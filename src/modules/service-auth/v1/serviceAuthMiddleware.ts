@@ -44,6 +44,7 @@ export function requireServiceToken(expectedScope: string) {
       // Set user context from the capability token
       req.userId = result.payload.uid;
       req.traceId = result.payload.tid;
+      req.tokenRid = result.payload.rid;
 
       writeAuditEntry({
         trace_id: req.traceId,
@@ -88,6 +89,7 @@ export function dualAuth(serviceScope: string) {
       }
       req.userId = result.payload.uid;
       req.traceId = result.payload.tid;
+      req.tokenRid = result.payload.rid;
 
       writeAuditEntry({
         trace_id: req.traceId,
