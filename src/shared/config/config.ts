@@ -21,6 +21,14 @@ const _config = {
   vault_encryption_key: getRequiredEnv("VAULT_ENCRYPTION_KEY"),
   // FastAPI AI service URL — the gateway proxies chat requests here
   ai_service_url: getRequiredEnv("AI_SERVICE_URL"),
+
+  // Service-to-service auth
+  service_auth_secret: getRequiredEnv("SERVICE_AUTH_SECRET"),
+  service_auth_token_expiry_sec: parseInt(process.env.SERVICE_AUTH_TOKEN_EXPIRY_SEC || "60", 10),
+  internal_api_key: process.env.INTERNAL_API_KEY || "dev-internal-key",
+  audit_log_dir: process.env.AUDIT_LOG_DIR || "./logs/audit",
+  cert_dir: process.env.CERT_DIR || "./certs",
+  nonce_cleanup_interval: parseInt(process.env.NONCE_CLEANUP_INTERVAL_MS || "300000", 10),
 };
 
 export const config = Object.freeze(_config);

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
+import { dualAuth } from "../../service-auth/v1/serviceAuthMiddleware";
 import { apiLimiter } from "../../../middlewares/apiRateLimit";
 import {
   validateCreateNote,
@@ -34,7 +34,7 @@ import { copySingleNote } from "./notesController"; // Wait, I should check wher
 const notesRouter = Router();
 
 // Every notes route requires a valid JWT + rate limit — no anonymous access
-notesRouter.use(jwtTokenVerifier, apiLimiter);
+notesRouter.use(dualAuth("notes:*"), apiLimiter);
 
 // Bulk operations — MUST be before /:id routes to prevent Express matching "folders" as an :id
 notesRouter.patch("/move/folder", moveNotesByFolder);

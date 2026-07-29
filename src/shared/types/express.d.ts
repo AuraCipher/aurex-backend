@@ -4,6 +4,7 @@ declare global {
   namespace Express {
     interface Request {
       userId?: number;
+      traceId?: string;
       user?: {
         id: number;
         email: string;

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
+import { dualAuth } from "../../service-auth/v1/serviceAuthMiddleware";
 import { vaultLimiter } from "./vaultRateLimit";
 import {
   validateCreateVault,
@@ -37,7 +37,7 @@ import { listCategories, createCategory, updateCategory, deleteCategory } from '
 
 // ── Password Entry Router (/api/v1/vault) ──────────────────────
 const vaultEntryRouter = Router();
-vaultEntryRouter.use(jwtTokenVerifier, vaultLimiter);
+vaultEntryRouter.use(dualAuth("vault:*"), vaultLimiter);
 
 // Bulk operations — MUST be before /:id
 vaultEntryRouter.patch("/bulk/move/folder", bulkMoveFolder);
@@ -64,19 +64,19 @@ vaultEntryRouter.delete("/:id", validateVaultIdParam, remove);
 // ── Vault Container Router (/api/v1/vaults) ────────────────────
 const vaultContainerRouter = Router();
 
-vaultContainerRouter.get('/', jwtTokenVerifier, listVaults);
-vaultContainerRouter.post('/', jwtTokenVerifier, createVault);
-vaultContainerRouter.patch('/:id', jwtTokenVerifier, updateVault);
-vaultContainerRouter.delete('/:id', jwtTokenVerifier, deleteVault);
+vaultContainerRouter.get('/', dualAuth("vault:*"), listVaults);
+vaultContainerRouter.post('/', dualAuth("vault:*"), createVault);
+vaultContainerRouter.patch('/:id', dualAuth("vault:*"), updateVault);
+vaultContainerRouter.delete('/:id', dualAuth("vault:*"), deleteVault);
 
-vaultContainerRouter.get('/:vaultId/folders', jwtTokenVerifier, listFolders);
-vaultContainerRouter.post('/:vaultId/folders', jwtTokenVerifier, createFolder);
-vaultContainerRouter.patch('/:vaultId/folders/:id', jwtTokenVerifier, updateFolder);
-vaultContainerRouter.delete('/:vaultId/folders/:id', jwtTokenVerifier, deleteFolder);
+vaultContainerRouter.get('/:vaultId/folders', dualAuth("vault:*"), listFolders);
+vaultContainerRouter.post('/:vaultId/folders', dualAuth("vault:*"), createFolder);
+vaultContainerRouter.patch('/:vaultId/folders/:id', dualAuth("vault:*"), updateFolder);
+vaultContainerRouter.delete('/:vaultId/folders/:id', dualAuth("vault:*"), deleteFolder);
 
-vaultContainerRouter.get('/:vaultId/categories', jwtTokenVerifier, listCategories);
-vaultContainerRouter.post('/:vaultId/categories', jwtTokenVerifier, createCategory);
-vaultContainerRouter.patch('/:vaultId/categories/:id', jwtTokenVerifier, updateCategory);
-vaultContainerRouter.delete('/:vaultId/categories/:id', jwtTokenVerifier, deleteCategory);
+vaultContainerRouter.get('/:vaultId/categories', dualAuth("vault:*"), listCategories);
+vaultContainerRouter.post('/:vaultId/categories', dualAuth("vault:*"), createCategory);
+vaultContainerRouter.patch('/:vaultId/categories/:id', dualAuth("vault:*"), updateCategory);
+vaultContainerRouter.delete('/:vaultId/categories/:id', dualAuth("vault:*"), deleteCategory);
 
 export { vaultEntryRouter, vaultContainerRouter };

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
+import { dualAuth } from "../../service-auth/v1/serviceAuthMiddleware";
 import { appControlLimiter } from "./appControlRateLimit";
 import {
   validateExecute,
@@ -17,7 +17,7 @@ appControlRouter.get("/supported-apps", supportedApps);
 // Receives { app, action, params } and dispatches to the right method
 appControlRouter.post(
   "/execute",
-  jwtTokenVerifier,
+  dualAuth("app-control:*"),
   appControlLimiter,
   validateExecute,
   execute

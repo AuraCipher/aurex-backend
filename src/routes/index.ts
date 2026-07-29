@@ -8,6 +8,7 @@ import chatRouter from "../modules/chat/v1/routes";
 import appControlRouter from "../modules/app-control/v1/routes";
 import voiceRouter from "../modules/voice/v1/routes";
 import adminRouter from "../modules/admin/v1/routes";
+import internalRouter from "../modules/service-auth/v1/serviceAuthRoutes";
 
 const router = Router();
 
@@ -20,6 +21,7 @@ router.use("/api/v1/chat", chatRouter)
 router.use("/api/v1/app-control", appControlRouter)
 router.use("/api/v1/voice", voiceRouter)
 router.use("/api/v1/admin", adminRouter)
+router.use("/api/v1/internal", internalRouter)
 router.use("/", healthRouter)
 
 export default router;

@@ -1,7 +1,9 @@
+import crypto from "crypto";
 import { Request, Response, NextFunction } from "express";
 import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
 import createHttpError from "http-errors";
+import { issueCapabilityToken } from "../../service-auth/v1/serviceAuthService";
 
 // ── Types for the FastAPI response ──────────────────────────
 
@@ -95,7 +97,14 @@ const sendMessage = async (
     const authHeader = req.headers.authorization || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-    // Call FastAPI AI service with message + history + user facts + token
+    // Generate a trace ID for this chat request to correlate all audit logs
+    const traceId = crypto.randomUUID();
+
+    // Issue a pre-issued capability token for the chat session so Python can
+    // make its first tool call. Subsequent token exchanges use the dynamic scope.
+    const sessionToken = issueCapabilityToken(userId as number, "service:token-exchange", traceId);
+
+    // Call FastAPI AI service with message + history + user facts + token + trace_id
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
 
@@ -112,6 +121,8 @@ const sendMessage = async (
           user_id: userId,
           conversation_id: convId,
           token,  // forwarded so tool_executor can call /vault, /notes, etc.
+          trace_id: traceId,
+          session_token: sessionToken.token,
         }),
         signal: controller.signal,
       });
