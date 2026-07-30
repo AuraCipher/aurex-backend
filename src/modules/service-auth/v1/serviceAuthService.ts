@@ -184,6 +184,12 @@ export async function verifyCapabilityToken(
 
     return { valid: true, payload: decoded };
   } catch (err) {
+    // Distinguish expiry from signature errors — both throw in the
+    // RS256→HS256 fallback chain, but the cause is different and the
+    // wrong label wastes debugging time ("did the cert change?" vs "just expired").
+    // Use error-name check rather than instanceof so it works even when
+    // jsonwebtoken is mocked in tests (TokenExpiredError may be undefined).
+    const isExpired = err && typeof err === "object" && (err as Error).name === "TokenExpiredError";
     writeAuditEntry({
       trace_id: "unknown",
       direction: "python_to_node",
@@ -193,9 +199,9 @@ export async function verifyCapabilityToken(
       token_jti: null,
       token_exp: null,
       verification_result: "rejected",
-      error: "invalid signature",
+      error: isExpired ? "token expired" : "invalid signature",
     });
-    return { valid: false, reason: "invalid signature" };
+    return { valid: false, reason: isExpired ? "token expired" : "invalid signature" };
   }
 }
 

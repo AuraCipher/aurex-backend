@@ -164,11 +164,9 @@ describe("modules/service-auth/v1/serviceAuthService", () => {
       const { verifyCapabilityToken } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
       const result = await verifyCapabilityToken(expiredToken, "notes:list");
       expect(result.valid).toBe(false);
-      // NOTE: jwt.verify throws TokenExpiredError before the custom expiry check
-      // at step 3 in verifyCapabilityToken. The outer catch returns "invalid signature".
-      // A proper fix would pass { ignoreExpiration: true } to jwt.verify and rely
-      // on the custom clock-skew check.
-      expect(result.reason).toBe("invalid signature");
+      // The outer catch now correctly distinguishes TokenExpiredError from
+      // signature errors, so the reason is "token expired" not "invalid signature".
+      expect(result.reason).toBe("token expired");
     });
 
     it("rejects replayed token (nonce already consumed)", async () => {
