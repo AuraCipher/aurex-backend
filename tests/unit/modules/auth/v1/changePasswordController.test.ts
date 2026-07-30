@@ -1,0 +1,128 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createMockReq, createMockRes, createMockNext } from "../../../../fixtures/mock-express";
+import { createBcryptModule } from "../../../../fixtures/mock-bcrypt";
+
+const { mockHash, mockCompare } = createBcryptModule();
+const mockQuery = vi.fn();
+
+vi.mock("../../../../../src/shared/db/pool", () => ({ pool: { query: mockQuery, connect: vi.fn(), end: vi.fn() } }));
+vi.mock("bcryptjs", () => ({ hash: mockHash, compare: mockCompare, default: { hash: mockHash, compare: mockCompare } }));
+
+describe("modules/auth/v1/changePasswordController", () => {
+  let mockReq: any;
+  let mockRes: any;
+  let mockNext: any;
+
+  beforeEach(() => {
+    mockReq = createMockReq({
+      userId: 1,
+      body: { current_password: "OldPass1!", new_password: "NewStr0ng!", confirm_password: "NewStr0ng!" },
+    });
+    mockRes = createMockRes();
+    mockNext = createMockNext();
+    vi.clearAllMocks();
+  });
+
+  it("returns 200 on success", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockHash.mockResolvedValueOnce("$2a$12$newhash");
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    expect(mockRes.json).toHaveBeenCalledWith({ success: true, message: "Password changed successfully" });
+  });
+
+  it("returns 400 when current_password missing", async () => {
+    mockReq.body.current_password = undefined;
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.message).toContain("All fields are required");
+  });
+
+  it("returns 400 when new_password missing", async () => {
+    mockReq.body.new_password = undefined;
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+  });
+
+  it("returns 400 when confirm_password missing", async () => {
+    mockReq.body.confirm_password = undefined;
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+  });
+
+  it("returns 400 when passwords do not match", async () => {
+    mockReq.body.confirm_password = "DifferentPass1!";
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.message).toContain("do not match");
+  });
+
+  it("returns 400 when new password is too short", async () => {
+    mockReq.body.new_password = "Ab1!";
+    mockReq.body.confirm_password = "Ab1!";
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.message).toContain("at least 8");
+  });
+
+  it("returns 404 when user not found", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 0 });
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(404);
+  });
+
+  it("returns 400 when current password is incorrect", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
+    mockCompare.mockResolvedValueOnce(false);
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.message).toContain("incorrect");
+  });
+
+  it("updates the password hash in DB on success", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockHash.mockResolvedValueOnce("$2a$12$newhash");
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE users SET password_hash"),
+      ["$2a$12$newhash", 1]
+    );
+  });
+});
