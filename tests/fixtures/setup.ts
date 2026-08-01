@@ -4,7 +4,6 @@ process.env.NODE_ENV = "test";
 process.env.PORT = "9000";
 process.env.JWT_SECRET = "test-jwt-secret-for-testing-only";
 process.env.VAULT_ENCRYPTION_KEY = "ab1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd";
-process.env.SERVICE_AUTH_SECRET = "test-service-auth-secret-32bytes!hex";
 process.env.INTERNAL_API_KEY = "dev-internal-key";
 process.env.AI_SERVICE_URL = "http://localhost:18000";
 process.env.DATABASE_URL = "postgresql://test:test@localhost:15432/aurex_test";

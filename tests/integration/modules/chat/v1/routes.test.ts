@@ -9,7 +9,6 @@ vi.mock("../../../../../src/shared/config/config", () => ({
     jwt_secret: "test-jwt-secret-for-testing-only",
     vault_encryption_key: "ab1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd",
     ai_service_url: "http://localhost:18000",
-    service_auth_secret: "test-service-auth-secret-32bytes!hex",
     database_url: "postgresql://test:test@localhost:15432/aurex_test",
     service_auth_token_expiry_sec: 60,
     internal_api_key: "test-internal-api-key",

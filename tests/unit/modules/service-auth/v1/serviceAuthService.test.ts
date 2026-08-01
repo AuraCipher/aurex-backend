@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import jwt from "jsonwebtoken";
+import fs from "fs";
+import path from "path";
 
 // ── Mock config ──
 // We must mock config because it's a singleton loaded at module import time.
-// setup.ts sets SERVICE_AUTH_PRIVATE_KEY_PATH to real RSA key paths in ./certs/,
-// which would cause serviceAuthService to load RSA keys and sign with RS256.
-// Our tests use HS256 (manually crafted tokens via jwt.sign with SERVICE_AUTH_SECRET),
-// so we force HS256 mode via the mocked config.
+// Point the RSA key paths at the real service-auth keypair in ./certs/ so
+// serviceAuthService signs and verifies with RS256 (the only algorithm now).
 vi.mock("../../../../../src/shared/config/config", () => ({
   config: Object.freeze({
     port: "9000",
@@ -15,15 +15,14 @@ vi.mock("../../../../../src/shared/config/config", () => ({
     jwt_secret: "test-jwt-secret-for-testing-only",
     vault_encryption_key: "ab1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd",
     ai_service_url: "http://localhost:18000",
-    // Service auth config — force HS256 by pointing key paths to nonexistent files
-    service_auth_secret: "test-service-auth-secret-32bytes!hex",
+    // Service auth config — RS256 keypair from the real certs dir
     service_auth_token_expiry_sec: 60,
     internal_api_key: "dev-internal-key",
     audit_log_dir: "/tmp/test-audit",
     cert_dir: "/tmp/test-certs",
     nonce_cleanup_interval: 300000,
-    service_auth_private_key_path: "/dev/null/nonexistent-private.pem",
-    service_auth_public_key_path: "/dev/null/nonexistent-public.pem",
+    service_auth_private_key_path: "./certs/service-auth-private.pem",
+    service_auth_public_key_path: "./certs/service-auth-public.pem",
   }),
   getRequiredEnv: (key: string) => {
     throw new Error(`Missing required env var in test mock: ${key}`);
@@ -39,7 +38,15 @@ vi.mock("../../../../../src/modules/service-auth/v1/auditService", () => ({
   writeAuditEntry: vi.fn(),
 }));
 
-const SERVICE_AUTH_SECRET = "test-service-auth-secret-32bytes!hex";
+// ── Real RS256 keypair (signs + verifies the tokens under test) ──
+const PRIVATE_KEY = fs.readFileSync(
+  path.resolve(process.cwd(), "certs/service-auth-private.pem"),
+  "utf8"
+);
+const PUBLIC_KEY = fs.readFileSync(
+  path.resolve(process.cwd(), "certs/service-auth-public.pem"),
+  "utf8"
+);
 
 describe("modules/service-auth/v1/serviceAuthService", () => {
   beforeEach(() => {
@@ -65,7 +72,7 @@ describe("modules/service-auth/v1/serviceAuthService", () => {
     it("sets correct issuer, scope, uid, and tid claims", async () => {
       const { issueCapabilityToken } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
       const result = issueCapabilityToken(42, "vault:create", "trace-456");
-      const decoded = jwt.verify(result.token, SERVICE_AUTH_SECRET) as Record<string, unknown>;
+      const decoded = jwt.verify(result.token, PUBLIC_KEY, { algorithms: ["RS256"] }) as Record<string, unknown>;
       expect(decoded.iss).toBe("aurex-backend");
       expect(decoded.sub).toBe("vault:create");
       expect(decoded.uid).toBe(42);
@@ -75,7 +82,7 @@ describe("modules/service-auth/v1/serviceAuthService", () => {
     it("includes rid in token when provided", async () => {
       const { issueCapabilityToken } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
       const result = issueCapabilityToken(1, "notes:list", "trace-rid", "rid-7");
-      const decoded = jwt.verify(result.token, SERVICE_AUTH_SECRET) as Record<string, unknown>;
+      const decoded = jwt.verify(result.token, PUBLIC_KEY, { algorithms: ["RS256"] }) as Record<string, unknown>;
       expect(decoded.rid).toBe("rid-7");
     });
 
@@ -88,12 +95,11 @@ describe("modules/service-auth/v1/serviceAuthService", () => {
       );
     });
 
-    it("falls back to HS256 when RSA key is unavailable", async () => {
-      const { issueCapabilityToken } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
-      const result = issueCapabilityToken(1, "notes:list", "trace-123");
-      // HS256-signed token can be verified with the service_auth_secret
-      const decoded = jwt.verify(result.token, SERVICE_AUTH_SECRET) as Record<string, unknown>;
-      expect(decoded.iss).toBe("aurex-backend");
+    it("loadRsaKeys throws when an RSA key file is missing (fail loud, no HS256 fallback)", async () => {
+      const { loadRsaKeys } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
+      expect(() =>
+        loadRsaKeys("/dev/null/nonexistent-private.pem", "/dev/null/nonexistent-public.pem")
+      ).toThrow(/serviceAuth: RSA (private|public) key not found/);
     });
   });
 
@@ -137,8 +143,8 @@ describe("modules/service-auth/v1/serviceAuthService", () => {
     it("rejects token with invalid issuer", async () => {
       const wrongIssuerToken = jwt.sign(
         { iss: "attacker", sub: "notes:list", uid: 1, jti: "unique-jti", tid: "trace", exp: Math.floor(Date.now() / 1000) + 60 },
-        SERVICE_AUTH_SECRET,
-        { algorithm: "HS256" }
+        PRIVATE_KEY,
+        { algorithm: "RS256" }
       );
       const { verifyCapabilityToken } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
       const result = await verifyCapabilityToken(wrongIssuerToken, "notes:list");
@@ -158,8 +164,8 @@ describe("modules/service-auth/v1/serviceAuthService", () => {
     it("rejects expired token (jwt.verify built-in expiry check catches it first)", async () => {
       const expiredToken = jwt.sign(
         { iss: "aurex-backend", sub: "notes:list", uid: 1, jti: "expired-jti", tid: "trace", exp: Math.floor(Date.now() / 1000) - 30 },
-        SERVICE_AUTH_SECRET,
-        { algorithm: "HS256" }
+        PRIVATE_KEY,
+        { algorithm: "RS256" }
       );
       const { verifyCapabilityToken } = await import("../../../../../src/modules/service-auth/v1/serviceAuthService");
       const result = await verifyCapabilityToken(expiredToken, "notes:list");

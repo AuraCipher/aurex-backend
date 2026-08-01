@@ -30,7 +30,5 @@ Thumbs.db
 *.seed
 
 # Certificates — never commit private keys
-certs/*-key.pem
+# RS256 service-auth signing key (mTLS certs were removed — unused)
 certs/service-auth-private.pem
-certs/ca.srl
-certs/*.srl

@@ -55,11 +55,5 @@ describe("shared/config/config", () => {
       expect(config.vault_encryption_key.length).toBe(64);
     });
 
-    it("service_auth_secret is set", async () => {
-      const { config } = await import("../../../../src/shared/config/config");
-      expect(config.service_auth_secret).toBe(
-        "test-service-auth-secret-32bytes!hex"
-      );
-    });
   });
 });

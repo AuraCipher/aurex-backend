@@ -8,30 +8,46 @@ import { constantTimeCompare } from "../../../shared/crypto/constantTimeCompare"
 import { CapabilityTokenPayload } from "./serviceAuthTypes";
 import { writeAuditEntry } from "./auditService";
 
-// ── RSA key loading for RS256 ──────────────────────────────────────
-let _rsaPrivateKey: string | null = null;
-let _rsaPublicKey: string | null = null;
+// ── RSA key loading for RS256 (required — no fallback) ────────────
+/**
+ * Load an RSA key from disk, failing loudly if it is missing or unreadable.
+ * RS256 is the ONLY signing/verification algorithm for the service-auth
+ * layer — a missing keypair is a startup error, not a signal to degrade.
+ */
+export function loadRsaKeys(privateKeyPath: string, publicKeyPath: string): {
+  privateKey: string;
+  publicKey: string;
+} {
+  const readKey = (filePath: string, role: string): string => {
+    const resolved = path.resolve(filePath);
+    if (!fs.existsSync(resolved)) {
+      throw new Error(
+        `serviceAuth: ${role} key not found at ${resolved} — RS256 signing/verification requires the RSA keypair. ` +
+        `Generate it with backend/scripts/generate-certs.sh.`
+      );
+    }
+    try {
+      return fs.readFileSync(resolved, "utf8");
+    } catch (err) {
+      throw new Error(`serviceAuth: failed to read ${role} key at ${resolved}: ${(err as Error).message}`);
+    }
+  };
 
-try {
-  const privPath = path.resolve(config.service_auth_private_key_path);
-  if (fs.existsSync(privPath)) {
-    _rsaPrivateKey = fs.readFileSync(privPath, "utf8");
-    console.log("serviceAuth: loaded RSA private key for RS256 signing");
-  } else {
-    console.warn("serviceAuth: no RSA private key found, will use HS256");
-  }
-  const pubPath = path.resolve(config.service_auth_public_key_path);
-  if (fs.existsSync(pubPath)) {
-    _rsaPublicKey = fs.readFileSync(pubPath, "utf8");
-    console.log("serviceAuth: loaded RSA public key for RS256 verification");
-  }
-} catch (err) {
-  console.warn("serviceAuth: failed to load RSA keys, will use HS256:", (err as Error).message);
+  return {
+    privateKey: readKey(privateKeyPath, "RSA private"),
+    publicKey: readKey(publicKeyPath, "RSA public"),
+  };
 }
+
+const _rsaKeys = loadRsaKeys(config.service_auth_private_key_path, config.service_auth_public_key_path);
+const _rsaPrivateKey = _rsaKeys.privateKey;
+const _rsaPublicKey = _rsaKeys.publicKey;
+console.log("serviceAuth: loaded RSA private key for RS256 signing");
+console.log("serviceAuth: loaded RSA public key for RS256 verification");
 
 /**
  * Issue a signed capability token for service-to-service auth.
- * Creates a JWT (HS256) with scope, user ID, nonce, and trace ID,
+ * Creates a JWT (RS256) with scope, user ID, nonce, and trace ID,
  * then inserts the nonce into the database for replay protection.
  */
 export function issueCapabilityToken(
@@ -53,9 +69,7 @@ export function issueCapabilityToken(
   };
   if (rid) payload.rid = rid;
 
-  const token = _rsaPrivateKey
-    ? jwt.sign(payload, _rsaPrivateKey, { algorithm: "RS256" })
-    : jwt.sign(payload, config.service_auth_secret, { algorithm: "HS256" });
+  const token = jwt.sign(payload, _rsaPrivateKey, { algorithm: "RS256" });
 
   // Insert nonce asynchronously — fire and forget for token issuance
   const expiresAt = new Date((exp - 10) * 1000);
@@ -91,18 +105,10 @@ export async function verifyCapabilityToken(
   expectedScope: string
 ): Promise<{ valid: boolean; payload?: CapabilityTokenPayload; reason?: string }> {
   try {
-    let decoded: CapabilityTokenPayload;
-    try {
-      // Try RS256 first if we have the public key loaded
-      if (_rsaPublicKey) {
-        decoded = jwt.verify(token, _rsaPublicKey, { algorithms: ["RS256"] }) as CapabilityTokenPayload;
-      } else {
-        decoded = jwt.verify(token, config.service_auth_secret, { algorithms: ["HS256"] }) as CapabilityTokenPayload;
-      }
-    } catch (rsErr) {
-      // Fallback to HS256 for tokens signed before the migration
-      decoded = jwt.verify(token, config.service_auth_secret, { algorithms: ["HS256"] }) as CapabilityTokenPayload;
-    }
+    // RS256-only verification. jwt.verify throws TokenExpiredError for
+    // expired tokens and JsonWebTokenError for signature/format failures;
+    // the outer catch distinguishes the two by error name.
+    const decoded = jwt.verify(token, _rsaPublicKey, { algorithms: ["RS256"] }) as CapabilityTokenPayload;
 
     // 1. Check issuer
     if (decoded.iss !== "aurex-backend") {
@@ -184,9 +190,9 @@ export async function verifyCapabilityToken(
 
     return { valid: true, payload: decoded };
   } catch (err) {
-    // Distinguish expiry from signature errors — both throw in the
-    // RS256→HS256 fallback chain, but the cause is different and the
-    // wrong label wastes debugging time ("did the cert change?" vs "just expired").
+    // Distinguish expiry from signature errors — both throw from jwt.verify,
+    // but the cause is different and the wrong label wastes debugging time
+    // ("did the key change?" vs "just expired").
     // Use error-name check rather than instanceof so it works even when
     // jsonwebtoken is mocked in tests (TokenExpiredError may be undefined).
     const isExpired = err && typeof err === "object" && (err as Error).name === "TokenExpiredError";
