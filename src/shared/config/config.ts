@@ -31,6 +31,13 @@ const _config = {
   // RS256 key paths (required — service-auth fails loudly at startup if keys are missing)
   service_auth_private_key_path: process.env.SERVICE_AUTH_PRIVATE_KEY_PATH || "./certs/service-auth-private.pem",
   service_auth_public_key_path: process.env.SERVICE_AUTH_PUBLIC_KEY_PATH || "./certs/service-auth-public.pem",
+  // Internal HTTPS listener port for service-to-service mTLS (AI service connects here)
+  mtls_internal_port: parseInt(process.env.MTLS_INTERNAL_PORT || "9443", 10),
+  // mTLS transport cert paths (required — the internal listener fails loudly
+  // at startup if any are missing). Follow the RS256 key-path pattern above.
+  mtls_ca_path: process.env.MTLS_CA_PATH || "./certs/ca.pem",
+  mtls_server_cert_path: process.env.MTLS_SERVER_CERT_PATH || "./certs/node-server.pem",
+  mtls_server_key_path: process.env.MTLS_SERVER_KEY_PATH || "./certs/node-server-key.pem",
 };
 
 export const config = Object.freeze(_config);

@@ -14,3 +14,7 @@ process.env.SERVICE_AUTH_PUBLIC_KEY_PATH = "./certs/service-auth-public.pem";
 process.env.NONCE_CLEANUP_INTERVAL_MS = "300000";
 process.env.CORS_ORIGIN = "http://localhost:3000";
 process.env.COOKIE_SECRET = "test-cookie-secret";
+process.env.MTLS_INTERNAL_PORT = "9443";
+process.env.MTLS_CA_PATH = "./certs/ca.pem";
+process.env.MTLS_SERVER_CERT_PATH = "./certs/node-server.pem";
+process.env.MTLS_SERVER_KEY_PATH = "./certs/node-server-key.pem";

@@ -55,5 +55,10 @@ describe("shared/config/config", () => {
       expect(config.vault_encryption_key.length).toBe(64);
     });
 
+    it("mtls_internal_port defaults to 9443", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.mtls_internal_port).toBe(9443);
+    });
+
   });
 });

@@ -1,7 +1,9 @@
 import app from "./src/app";
 import dotenv from "dotenv";
+import https from "https";
 import { config } from "./src/shared/config/config";
 import { testDatabaseConnection } from "./src/shared/db/pool"
+import { loadMtlsServerCerts } from "./src/shared/mtls/certs";
 dotenv.config();
 
 const startServer = async () => {
@@ -57,6 +59,31 @@ const startServer = async () => {
 
       console.log(`\n${art}\n\n${topBorder}\n${titleLine}\n${midBorder}\n${detailLines.join('\n')}\n${botBorder}\n${BOLD}${BLUE}📡 Listening for requests...${RESET}\n`);
     });
+
+    // Internal HTTPS listener — service-to-service calls with mutual TLS.
+    // Public HTTP on 9000 stays unchanged; this separate listener enforces
+    // mTLS (requestCert + rejectUnauthorized) for the AI service.
+    const MTLS_PORT = config.mtls_internal_port;
+    try {
+      const mtlsCerts = loadMtlsServerCerts();
+      const mtlsServer = https.createServer(
+        {
+          key: mtlsCerts.key,
+          cert: mtlsCerts.cert,
+          ca: mtlsCerts.ca,
+          requestCert: true,
+          rejectUnauthorized: true,
+        },
+        app
+      );
+      mtlsServer.listen(MTLS_PORT, "127.0.0.1", () => {
+        console.log(`[mTLS] Internal HTTPS listener on 127.0.0.1:${MTLS_PORT} (mutual TLS enforced)`);
+      });
+    } catch (mtlsError) {
+      // loadMtlsServerCerts is fail-loud — refuse to boot without mTLS.
+      console.error("[mTLS] Failed to start internal HTTPS listener:", mtlsError);
+      process.exit(1);
+    }
   }catch (error) {
     console.error("Error starting server:", error); 
     process.exit(1);

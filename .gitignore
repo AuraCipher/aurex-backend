@@ -30,5 +30,10 @@ Thumbs.db
 *.seed
 
 # Certificates — never commit private keys
-# RS256 service-auth signing key (mTLS certs were removed — unused)
+# RS256 service-auth signing key
 certs/service-auth-private.pem
+# mTLS private keys (internal HTTPS listener) + CA serial
+certs/ca-key.pem
+certs/node-server-key.pem
+certs/python-server-key.pem
+certs/ca.srl
