@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import https from "https";
 import { config } from "./src/shared/config/config";
 import { testDatabaseConnection } from "./src/shared/db/pool"
-import { loadMtlsServerCerts } from "./src/shared/mtls/certs";
+import { loadMtlsServerCerts, loadMtlsClientCert } from "./src/shared/mtls/certs";
 dotenv.config();
 
 const startServer = async () => {
@@ -66,6 +66,7 @@ const startServer = async () => {
     const MTLS_PORT = config.mtls_internal_port;
     try {
       const mtlsCerts = loadMtlsServerCerts();
+      loadMtlsClientCert();
       const mtlsServer = https.createServer(
         {
           key: mtlsCerts.key,

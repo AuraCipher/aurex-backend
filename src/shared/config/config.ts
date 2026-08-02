@@ -38,6 +38,8 @@ const _config = {
   mtls_ca_path: process.env.MTLS_CA_PATH || "./certs/ca.pem",
   mtls_server_cert_path: process.env.MTLS_SERVER_CERT_PATH || "./certs/node-server.pem",
   mtls_server_key_path: process.env.MTLS_SERVER_KEY_PATH || "./certs/node-server-key.pem",
+  mtls_client_cert_path: process.env.MTLS_CLIENT_CERT_PATH || "./certs/node-client.pem",
+  mtls_client_key_path: process.env.MTLS_CLIENT_KEY_PATH || "./certs/node-client-key.pem",
 };
 
 export const config = Object.freeze(_config);

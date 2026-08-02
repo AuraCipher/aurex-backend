@@ -36,4 +36,6 @@ certs/service-auth-private.pem
 certs/ca-key.pem
 certs/node-server-key.pem
 certs/python-server-key.pem
+certs/node-client-key.pem
 certs/ca.srl
+certs/

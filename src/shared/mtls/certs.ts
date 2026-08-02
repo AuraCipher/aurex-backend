@@ -38,3 +38,20 @@ export function loadMtlsServerCerts(): MtlsServerCerts {
     ca: readFileSync(caPath),
   };
 }
+
+export interface MtlsClientCerts { key: Buffer; cert: Buffer; ca: Buffer; }
+
+/** Load the Node->Python mTLS client cert chain. Throws loudly if any file is
+ *  missing so we never silently fall back to plain HTTP toward the AI service. */
+export function loadMtlsClientCert(): MtlsClientCerts {
+  const keyPath = resolve(config.mtls_client_key_path);
+  const certPath = resolve(config.mtls_client_cert_path);
+  const caPath = resolve(config.mtls_ca_path);
+  const missing = [keyPath, certPath, caPath].filter((p) => !existsSync(p));
+  if (missing.length > 0) {
+    throw new Error(
+      `mTLS client certificates missing: ${missing.join(", ")}. Run backend/scripts/generate-certs.sh to generate them.`
+    );
+  }
+  return { key: readFileSync(keyPath), cert: readFileSync(certPath), ca: readFileSync(caPath) };
+}

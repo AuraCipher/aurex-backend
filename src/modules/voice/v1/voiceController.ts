@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
+import { mtlsFetch } from "../../../shared/mtls/httpClient";
 import createHttpError from "http-errors";
 
 // ── POST /api/v1/voice/register — register voice embedding + passphrase ──
@@ -59,7 +60,7 @@ const registerVoice = async (
     };
 
     try {
-      const response = await fetch(`${config.ai_service_url}/voice/register`, {
+      const response = await mtlsFetch(`${config.ai_service_url}/voice/register`, {
         method: "POST",
         body: form,
         signal: controller.signal,
@@ -165,7 +166,7 @@ const verifyVoice = async (
     };
 
     try {
-      const response = await fetch(`${config.ai_service_url}/voice/verify`, {
+      const response = await mtlsFetch(`${config.ai_service_url}/voice/verify`, {
         method: "POST",
         body: form,
         signal: abortController.signal,
@@ -378,7 +379,7 @@ export const registerCalibration = async (
     };
 
     try {
-      const response = await fetch(`${config.ai_service_url}/voice/register-calibration`, {
+      const response = await mtlsFetch(`${config.ai_service_url}/voice/register-calibration`, {
         method: "POST",
         body: form,
         signal: controller.signal,
@@ -483,7 +484,7 @@ export const finalizeRegistration = async (
     };
 
     try {
-      const response = await fetch(`${config.ai_service_url}/voice/finalize-registration`, {
+      const response = await mtlsFetch(`${config.ai_service_url}/voice/finalize-registration`, {
         method: "POST",
         body: form,
         signal: controller.signal,
@@ -564,7 +565,7 @@ const transcribeAudio = async (
     let aiResult: { success: boolean; transcription: string };
 
     try {
-      const response = await fetch(`${config.ai_service_url}/voice/stt`, {
+      const response = await mtlsFetch(`${config.ai_service_url}/voice/stt`, {
         method: "POST",
         body: form,
         signal: controller.signal,

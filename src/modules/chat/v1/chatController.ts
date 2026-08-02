@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { Request, Response, NextFunction } from "express";
 import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
+import { mtlsFetch } from "../../../shared/mtls/httpClient";
 import createHttpError from "http-errors";
 import { issueCapabilityToken } from "../../service-auth/v1/serviceAuthService";
 
@@ -111,7 +112,7 @@ const sendMessage = async (
     let aiResponse: AiServiceResponse;
 
     try {
-      const response = await fetch(`${config.ai_service_url}/chat/`, {
+      const response = await mtlsFetch(`${config.ai_service_url}/chat/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -184,7 +185,7 @@ const healthCheck = async (
     const timeout = setTimeout(() => controller.abort(), 5_000);
 
     try {
-      const fetchResponse = await fetch(`${config.ai_service_url}/health`, {
+      const fetchResponse = await mtlsFetch(`${config.ai_service_url}/health`, {
         signal: controller.signal,
       });
 

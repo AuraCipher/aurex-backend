@@ -18,3 +18,5 @@ process.env.MTLS_INTERNAL_PORT = "9443";
 process.env.MTLS_CA_PATH = "./certs/ca.pem";
 process.env.MTLS_SERVER_CERT_PATH = "./certs/node-server.pem";
 process.env.MTLS_SERVER_KEY_PATH = "./certs/node-server-key.pem";
+process.env.MTLS_CLIENT_CERT_PATH = "./certs/node-client.pem";
+process.env.MTLS_CLIENT_KEY_PATH = "./certs/node-client-key.pem";

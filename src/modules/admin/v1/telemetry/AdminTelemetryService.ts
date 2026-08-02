@@ -1,6 +1,7 @@
 import { pool } from "../../../../shared/db/pool";
 import os from "os";
 import { getRequiredEnv } from "../../../../shared/config/config";
+import { mtlsFetch } from "../../../../shared/mtls/httpClient";
 
 export const getSystemTelemetry = async () => {
   // 1. Database Connections
@@ -15,7 +16,7 @@ export const getSystemTelemetry = async () => {
   try {
     const aiUrl = getRequiredEnv("AI_SERVICE_URL") + "/health";
     const start = Date.now();
-    const response = await fetch(aiUrl);
+    const response = await mtlsFetch(aiUrl);
     if (response.ok) {
       aiLatency = Date.now() - start;
     }
