@@ -13,13 +13,31 @@ vi.mock("../../../../../src/shared/auth/betterAuth", () => ({
   auth: { api: { signUpEmail: mockSignUpEmail } },
 }));
 
+/**
+ * Configure the mockQuery to return a sequence of resolved values for the
+ * full createUser flow:
+ *   1. INSERT users                        -> { rows:[sampleUser] }
+ *   2. UPDATE users better_auth_user_id    -> { rowCount:1 }
+ *   3. UPDATE betterusers business_user_id -> { rowCount:1 }
+ *   4. issueOtp SELECT (no pending)        -> { rows:[] }
+ *   5. issueOtp INSERT email_verifications -> { rowCount:1 }
+ */
+function mockSuccessFlow(sampleUser: any) {
+  mockQuery
+    .mockResolvedValueOnce({ rows: [sampleUser] })
+    .mockResolvedValueOnce({ rowCount: 1 })
+    .mockResolvedValueOnce({ rowCount: 1 })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rowCount: 1 });
+}
+
 describe("modules/auth/v1/registrationController", () => {
   let mockReq: any;
   let mockRes: any;
   let mockNext: any;
 
   beforeEach(() => {
-    mockReq = createMockReq({ body: { first_name: "John", last_name: "Doe", username: "johndoe", email: "john@example.com", password: "Str0ng!Pass", date_of_birth: "2000-01-01" } });
+    mockReq = createMockReq({ body: { first_name: "John", last_name: "Doe", username: "johndoe", email: "john@example.com", password: "Str0ng!Pass", date_of_birth: "2000-01-01", accepted_terms: true } });
     mockRes = createMockRes();
     mockNext = createMockNext();
     vi.clearAllMocks();
@@ -27,10 +45,7 @@ describe("modules/auth/v1/registrationController", () => {
 
   it("creates user and returns 201 with user data", async () => {
     const sampleUser = createSampleUser();
-    mockQuery
-      .mockResolvedValueOnce({ rows: [sampleUser] })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 });
+    mockSuccessFlow(sampleUser);
     mockSignUpEmail.mockResolvedValueOnce({ user: { id: "better-uuid" } });
 
     const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
@@ -48,10 +63,7 @@ describe("modules/auth/v1/registrationController", () => {
 
   it("hashes password with bcrypt hash and salt rounds 12", async () => {
     const sampleUser = createSampleUser();
-    mockQuery
-      .mockResolvedValueOnce({ rows: [sampleUser] })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 });
+    mockSuccessFlow(sampleUser);
     mockSignUpEmail.mockResolvedValueOnce({ user: { id: "u" } });
 
     const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
@@ -62,10 +74,7 @@ describe("modules/auth/v1/registrationController", () => {
 
   it("invokes better-auth signUpEmail and backfills better_auth_user_id", async () => {
     const sampleUser = createSampleUser();
-    mockQuery
-      .mockResolvedValueOnce({ rows: [sampleUser] })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 });
+    mockSuccessFlow(sampleUser);
     mockSignUpEmail.mockResolvedValueOnce({ user: { id: "better-auth-uuid" } });
 
     const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
@@ -103,12 +112,20 @@ describe("modules/auth/v1/registrationController", () => {
     expect(mockNext).toHaveBeenCalledWith(dbError);
   });
 
-  it("passes date_of_birth to the INSERT query", async () => {
+  it("rejects when accepted_terms is missing", async () => {
+    mockReq.body = { ...mockReq.body, accepted_terms: undefined };
+
+    const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
+    await createUser(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.code).toBe("terms_not_accepted");
+  });
+
+  it("passes date_of_birth accepted_terms to the INSERT query", async () => {
     const sampleUser = createSampleUser();
-    mockQuery
-      .mockResolvedValueOnce({ rows: [sampleUser] })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 });
+    mockSuccessFlow(sampleUser);
     mockSignUpEmail.mockResolvedValueOnce({ user: { id: "u" } });
 
     const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
@@ -116,16 +133,13 @@ describe("modules/auth/v1/registrationController", () => {
 
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO users"),
-      expect.arrayContaining(["John", "Doe", "johndoe", "john@example.com", expect.any(String), "2000-01-01"])
+      expect.arrayContaining(["John", "Doe", "johndoe", "john@example.com", expect.any(String), "2000-01-01", true, expect.any(Date)])
     );
   });
 
-  it("extracts createdAt from created_at field", async () => {
+  it("extracts createdAt from created_at field and appends isVerified:false additively", async () => {
     const sampleUser = createSampleUser();
-    mockQuery
-      .mockResolvedValueOnce({ rows: [sampleUser] })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 });
+    mockSuccessFlow(sampleUser);
     mockSignUpEmail.mockResolvedValueOnce({ user: { id: "u" } });
 
     const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
@@ -133,8 +147,25 @@ describe("modules/auth/v1/registrationController", () => {
 
     expect(mockRes.json).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ createdAt: sampleUser.created_at }),
+        data: expect.objectContaining({ createdAt: sampleUser.created_at, isVerified: false }),
       })
     );
+  });
+
+  it("stores the OTP hash and does not persist the raw code", async () => {
+    const sampleUser = createSampleUser();
+    mockSuccessFlow(sampleUser);
+    mockSignUpEmail.mockResolvedValueOnce({ user: { id: "u" } });
+
+    const { createUser } = await import("../../../../../src/modules/auth/v1/registrationController");
+    await createUser(mockReq, mockRes, mockNext);
+
+    const insertCall = mockQuery.mock.calls.find(
+      (c: any) => typeof c[0] === "string" && c[0].includes("INSERT INTO email_verifications")
+    );
+    expect(insertCall).toBeDefined();
+    const rawCodeArg = insertCall[1]?.[2];
+    expect(rawCodeArg).not.toMatch(/^\d{6}$/);
+    expect(rawCodeArg).toMatch(/^[a-f0-9]{64}$/);
   });
 });

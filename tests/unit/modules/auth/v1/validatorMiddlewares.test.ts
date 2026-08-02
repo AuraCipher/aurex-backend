@@ -15,6 +15,7 @@ describe("modules/auth/v1/validatorMiddlewares", () => {
         username: "johndoe",
         password: "StrongPass1!",
         confirmPassword: "StrongPass1!",
+        accepted_terms: true,
       },
     });
     mockRes = createMockRes();

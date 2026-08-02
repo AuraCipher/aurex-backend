@@ -16,6 +16,7 @@ interface UserRow {
   voice_registered: boolean;
   voice_lock_enabled: boolean;
   is_admin: boolean;
+  is_verified: boolean;
   better_auth_user_id: string | null;
 }
 
@@ -32,9 +33,9 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { identifier, password } = req.body;
 
-    const query = `SELECT id, username, email, password_hash, first_name, last_name,
+    const query = `SELECT id, email, password_hash, first_name, last_name,
                    first_login_completed, voice_registered, voice_lock_enabled, is_admin,
-                   better_auth_user_id
+                   is_verified, better_auth_user_id
                    FROM users WHERE email = $1 OR username = $1`;
 
     const result = await pool.query<UserRow>(query, [identifier]);
@@ -47,6 +48,18 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
       return next(createHttpError(401, "Invalid email, username, or password"));
+    }
+
+    // Blocked-until-verified: unverified accounts may not log in. They must
+    // complete /verify-email first (code: email_not_verified).
+    if (!user.is_verified) {
+      return next(
+        createHttpError(
+          403,
+          "Please verify your email before logging in",
+          { code: "email_not_verified" }
+        )
+      );
     }
 
     // Lazy-pair legacy users the first time they log in (idempotent).

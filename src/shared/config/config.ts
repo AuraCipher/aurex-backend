@@ -40,6 +40,17 @@ const _config = {
   mtls_server_key_path: process.env.MTLS_SERVER_KEY_PATH || "./certs/node-server-key.pem",
   mtls_client_cert_path: process.env.MTLS_CLIENT_CERT_PATH || "./certs/node-client.pem",
   mtls_client_key_path: process.env.MTLS_CLIENT_KEY_PATH || "./certs/node-client-key.pem",
+  // Email OTP delivery. 'console' logs the code (dev); 'smtp' requires credentials.
+  email_delivery_mode: process.env.EMAIL_DELIVERY_MODE || "console",
+  smtp_host: process.env.SMTP_HOST,
+  smtp_port: parseInt(process.env.SMTP_PORT || "587", 10),
+  smtp_user: process.env.SMTP_USER,
+  smtp_pass: process.env.SMTP_PASS,
+  email_from: process.env.EMAIL_FROM || process.env.SMTP_USER || "aurex@localhost",
+  // OTP policy
+  otp_ttl_minutes: parseInt(process.env.OTP_TTL_MINUTES || "10", 10),
+  otp_max_attempts: parseInt(process.env.OTP_MAX_ATTEMPTS || "5", 10),
+  otp_resend_cooldown_seconds: parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || "60", 10),
 };
 
 export const config = Object.freeze(_config);

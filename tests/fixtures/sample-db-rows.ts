@@ -13,6 +13,7 @@ export interface SampleUser {
   voice_registered: boolean;
   voice_lock_enabled: boolean;
   is_admin: boolean;
+  is_verified: boolean;
   date_of_birth: string | null;
   phone_number: string | null;
   created_at: Date;
@@ -37,6 +38,7 @@ export function createSampleUser(overrides: Partial<SampleUser> = {}): SampleUse
     voice_registered: false,
     voice_lock_enabled: false,
     is_admin: false,
+    is_verified: true,
     date_of_birth: "2000-01-01",
     phone_number: "+1234567890",
     created_at: new Date("2025-01-01"),

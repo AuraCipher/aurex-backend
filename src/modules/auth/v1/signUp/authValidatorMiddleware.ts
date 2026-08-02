@@ -53,6 +53,12 @@ export const registerValidator = (): ValidationChain[] => {
     body("confirmPassword")
       .trim()
       .custom((value, { req }) => value === req.body.password)
-      .withMessage("Passwords do not match")
+      .withMessage("Passwords do not match"),
+
+    body("accepted_terms")
+      .exists()
+      .withMessage("You must accept the terms of service")
+      .custom((value) => value === true || value === "true")
+      .withMessage("You must accept the terms of service to register")
   ];
 };

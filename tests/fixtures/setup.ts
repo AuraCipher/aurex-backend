@@ -20,3 +20,8 @@ process.env.MTLS_SERVER_CERT_PATH = "./certs/node-server.pem";
 process.env.MTLS_SERVER_KEY_PATH = "./certs/node-server-key.pem";
 process.env.MTLS_CLIENT_CERT_PATH = "./certs/node-client.pem";
 process.env.MTLS_CLIENT_KEY_PATH = "./certs/node-client-key.pem";
+// Email OTP delivery for tests: console mode (no SMTP transport).
+process.env.EMAIL_DELIVERY_MODE = "console";
+process.env.OTP_TTL_MINUTES = "10";
+process.env.OTP_MAX_ATTEMPTS = "5";
+process.env.OTP_RESEND_COOLDOWN_SECONDS = "60";
