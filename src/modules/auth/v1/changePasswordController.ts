@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
+import { fromNodeHeaders } from 'better-auth/node';
 import { pool } from '../../../shared/db/pool';
 import createHttpError from 'http-errors';
+import { auth } from '../../../shared/auth/betterAuth';
 
 export const changePassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -49,6 +51,13 @@ export const changePassword = async (req: Request, res: Response, next: NextFunc
     } finally {
       client.release();
     }
+
+    // After the password (and all other credentials) have been rotated, revoke
+    // every other live session. A failure here means the rotation committed but
+    // the revoke did not complete — surface the 500 rather than reporting
+    // success (the outer catch passes the error to next(err) and no response is
+    // sent twice).
+    await auth.api.revokeOtherSessions({ headers: fromNodeHeaders(req.headers) });
 
     res.json({ success: true, message: 'Password changed successfully' });
   } catch (error) {

@@ -5,11 +5,17 @@ import { createBcryptModule } from "../../../../fixtures/mock-bcrypt";
 const { mockHash, mockCompare } = createBcryptModule();
 const mockQuery = vi.fn();
 const mockClient = vi.fn();
+const { mockRevokeOtherSessions } = vi.hoisted(() => ({
+  mockRevokeOtherSessions: vi.fn(),
+}));
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockClient, end: vi.fn() },
 }));
 vi.mock("bcryptjs", () => ({ hash: mockHash, compare: mockCompare, default: { hash: mockHash, compare: mockCompare } }));
+vi.mock("../../../../../src/shared/auth/betterAuth", () => ({
+  auth: { api: { revokeOtherSessions: mockRevokeOtherSessions } },
+}));
 
 describe("modules/auth/v1/changePasswordController", () => {
   let mockReq: any;
@@ -44,6 +50,8 @@ describe("modules/auth/v1/changePasswordController", () => {
     expect(mockClient).toHaveBeenCalled();
     expect(tx.query).toHaveBeenCalledWith("BEGIN");
     expect(tx.query).toHaveBeenCalledWith("COMMIT");
+    const revokeArg = mockRevokeOtherSessions.mock.calls[0][0];
+    expect(revokeArg.headers.get("authorization")).toBe("Bearer mock-jwt-token");
   });
 
   it("returns 400 when current_password missing", async () => {
