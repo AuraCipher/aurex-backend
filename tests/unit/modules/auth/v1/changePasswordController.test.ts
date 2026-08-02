@@ -4,16 +4,23 @@ import { createBcryptModule } from "../../../../fixtures/mock-bcrypt";
 
 const { mockHash, mockCompare } = createBcryptModule();
 const mockQuery = vi.fn();
+const mockClient = vi.fn();
 
-vi.mock("../../../../../src/shared/db/pool", () => ({ pool: { query: mockQuery, connect: vi.fn(), end: vi.fn() } }));
+vi.mock("../../../../../src/shared/db/pool", () => ({
+  pool: { query: mockQuery, connect: mockClient, end: vi.fn() },
+}));
 vi.mock("bcryptjs", () => ({ hash: mockHash, compare: mockCompare, default: { hash: mockHash, compare: mockCompare } }));
 
 describe("modules/auth/v1/changePasswordController", () => {
   let mockReq: any;
   let mockRes: any;
   let mockNext: any;
+  let tx: any;
 
   beforeEach(() => {
+    // transaction client: BEGIN/COMMIT/ROLLBACK + UPDATE queries
+    tx = { query: vi.fn().mockResolvedValue({ rowCount: 1 }), release: vi.fn() };
+    mockClient.mockResolvedValue(tx);
     mockReq = createMockReq({
       userId: 1,
       body: { current_password: "OldPass1!", new_password: "NewStr0ng!", confirm_password: "NewStr0ng!" },
@@ -21,18 +28,22 @@ describe("modules/auth/v1/changePasswordController", () => {
     mockRes = createMockRes();
     mockNext = createMockNext();
     vi.clearAllMocks();
+    tx.query.mockResolvedValue({ rowCount: 1 });
+    mockClient.mockResolvedValue(tx);
   });
 
   it("returns 200 on success", async () => {
     mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
     mockCompare.mockResolvedValueOnce(true);
     mockHash.mockResolvedValueOnce("$2a$12$newhash");
-    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
 
     const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
     await changePassword(mockReq, mockRes, mockNext);
 
     expect(mockRes.json).toHaveBeenCalledWith({ success: true, message: "Password changed successfully" });
+    expect(mockClient).toHaveBeenCalled();
+    expect(tx.query).toHaveBeenCalledWith("BEGIN");
+    expect(tx.query).toHaveBeenCalledWith("COMMIT");
   });
 
   it("returns 400 when current_password missing", async () => {
@@ -111,17 +122,20 @@ describe("modules/auth/v1/changePasswordController", () => {
     expect(error.message).toContain("incorrect");
   });
 
-  it("updates the password hash in DB on success", async () => {
+  it("updates BOTH hash stores on success", async () => {
     mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
     mockCompare.mockResolvedValueOnce(true);
     mockHash.mockResolvedValueOnce("$2a$12$newhash");
-    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
 
     const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
     await changePassword(mockReq, mockRes, mockNext);
 
-    expect(mockQuery).toHaveBeenCalledWith(
+    expect(tx.query).toHaveBeenCalledWith(
       expect.stringContaining("UPDATE users SET password_hash"),
+      ["$2a$12$newhash", 1]
+    );
+    expect(tx.query).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE betteraccounts"),
       ["$2a$12$newhash", 1]
     );
   });

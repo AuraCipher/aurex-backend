@@ -14,6 +14,14 @@ vi.mock("jsonwebtoken", () => ({
   default: { sign: mockSign, verify: mockVerify },
 }));
 
+// The user-JWT verifier has been migrated to better-auth. service-auth's
+// dualAuth fallback still forwards `Authorization: Bearer ...` calls into
+// jwtTokenVerifier, which now resolves identity via auth.api.getSession.
+const mockGetSession = vi.fn();
+vi.mock("../../src/shared/auth/betterAuth", () => ({
+  auth: { api: { getSession: mockGetSession } },
+}));
+
 // ── Helpers ─────────────────────────────────────────────────────
 
 /**
@@ -294,14 +302,16 @@ describe("E2E: Service-auth flow", () => {
   // ── Protected endpoint: Bearer JWT fallback ────────────────────
 
   describe("Protected endpoint with Bearer JWT (dualAuth fallback)", () => {
-    it("allows access with valid Bearer JWT -> 200", async () => {
-      // jwtTokenVerifier calls jwt.verify() which is mocked
-      mockVerify.mockReturnValue({ id: 1 });
-      mockQuery.mockResolvedValue({ rows: [] });
+    it("allows access with valid Bearer token -> 200", async () => {
+      // jwtTokenVerifier (migrated to better-auth) resolves the session via
+      // auth.api.getSession; business_user_id carries the int users.id.
+      mockGetSession.mockResolvedValueOnce({
+        user: { id: "better-uuid", business_user_id: 1 },
+      });
 
       const res = await request(app)
         .get("/api/v1/notes")
-        .set("Authorization", "Bearer valid-user-jwt");
+        .set("Authorization", "Bearer valid-user-session-token");
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
@@ -317,14 +327,14 @@ describe("E2E: Service-auth flow", () => {
       expect(res.body.message).toContain("Authentication required");
     });
 
-    it("rejects invalid Bearer JWT signature -> 401", async () => {
-      mockVerify.mockImplementation(() => {
-        throw new Error("invalid signature");
-      });
+    it("rejects invalid Bearer session token -> 401", async () => {
+      // No valid session resolved (expired/invalid token) -> verifier 401s.
+      mockGetSession.mockResolvedValueOnce({ user: null });
+      mockQuery.mockResolvedValue({ rows: [] });
 
       const res = await request(app)
         .get("/api/v1/notes")
-        .set("Authorization", "Bearer bad-jwt");
+        .set("Authorization", "Bearer bad-token");
 
       expect(res.status).toBe(401);
       expect(res.body.message).toContain("Invalid or expired token");

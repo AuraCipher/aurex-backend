@@ -5,9 +5,11 @@ import { getLastMigration, removeMigration } from './migration-tracker';
 import * as migration001 from './migrations/001_create_users_table';
 import * as migration002 from './migrations/002_create_notes_table';
 import * as migration003 from './migrations/003_create_passwords_table';
+import * as migration029 from './migrations/029_better_auth_tables';
 
 const migrations: Record<string, any> = {
   [migration001.name]: migration001,
+  [migration029.name]: migration029,
   //[migration002.name]: migration002,
   //[migration003.name]: migration003,
 };

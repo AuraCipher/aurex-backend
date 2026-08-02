@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMockReq, createMockRes, createMockNext } from "../../../../../fixtures/mock-express";
 
-const mockVerify = vi.fn();
-vi.mock("../../../../../../src/shared/config/config", () => ({
-  config: { jwt_secret: "test-jwt-secret-for-testing-only" },
+const mockGetSession = vi.fn();
+const mockQuery = vi.fn();
+
+vi.mock("../../../../../../src/shared/auth/betterAuth", () => ({
+  auth: { api: { getSession: mockGetSession } },
 }));
-vi.mock("jsonwebtoken", () => ({ default: { verify: mockVerify }, verify: mockVerify }));
+vi.mock("../../../../../../src/shared/db/pool", () => ({
+  pool: { query: mockQuery, connect: vi.fn(), end: vi.fn() },
+}));
 
 describe("modules/auth/v1/signIn/jwtTokenVerifierMiddleware", () => {
   let mockReq: any;
@@ -19,13 +23,28 @@ describe("modules/auth/v1/signIn/jwtTokenVerifierMiddleware", () => {
     vi.clearAllMocks();
   });
 
-  it("sets req.userId and calls next() for valid token", async () => {
-    mockVerify.mockReturnValueOnce({ id: 42 });
+  it("sets req.userId from business_user_id and calls next() for valid session", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "better-uuid", business_user_id: 42 } });
 
     const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
-    jwtTokenVerifier(mockReq, mockRes, mockNext);
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
 
     expect(mockReq.userId).toBe(42);
+    expect(mockNext).toHaveBeenCalledWith();
+  });
+
+  it("resolves int id via reverse lookup when business_user_id absent", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "better-uuid" } });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 7 }] });
+
+    const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
+
+    expect(mockQuery).toHaveBeenCalledWith(
+      "SELECT id FROM users WHERE better_auth_user_id = $1 LIMIT 1",
+      ["better-uuid"]
+    );
+    expect(mockReq.userId).toBe(7);
     expect(mockNext).toHaveBeenCalledWith();
   });
 
@@ -33,7 +52,7 @@ describe("modules/auth/v1/signIn/jwtTokenVerifierMiddleware", () => {
     mockReq.headers.authorization = undefined;
 
     const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
-    jwtTokenVerifier(mockReq, mockRes, mockNext);
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(401);
@@ -44,7 +63,7 @@ describe("modules/auth/v1/signIn/jwtTokenVerifierMiddleware", () => {
     mockReq.headers.authorization = "Basic somehash";
 
     const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
-    jwtTokenVerifier(mockReq, mockRes, mockNext);
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(401);
@@ -54,31 +73,41 @@ describe("modules/auth/v1/signIn/jwtTokenVerifierMiddleware", () => {
     mockReq.headers.authorization = "Bearer ";
 
     const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
-    jwtTokenVerifier(mockReq, mockRes, mockNext);
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(401);
     expect(error.message).toContain("Malformed token");
   });
 
-  it("returns 401 when token is expired", async () => {
-    const jwtError = new Error("jwt expired");
-    jwtError.name = "TokenExpiredError";
-    mockVerify.mockImplementationOnce(() => { throw jwtError; });
+  it("returns 401 when no session/user is resolved", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: null });
 
     const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
-    jwtTokenVerifier(mockReq, mockRes, mockNext);
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(401);
     expect(error.message).toContain("Invalid or expired token");
   });
 
-  it("returns 401 when token is invalid", async () => {
-    mockVerify.mockImplementationOnce(() => { throw new Error("invalid signature"); });
+  it("returns 401 when getSession throws", async () => {
+    mockGetSession.mockImplementationOnce(() => { throw new Error("expired"); });
 
     const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
-    jwtTokenVerifier(mockReq, mockRes, mockNext);
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(401);
+    expect(error.message).toContain("Invalid or expired token");
+  });
+
+  it("returns 401 when int id cannot be resolved", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "better-uuid" } });
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+
+    const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
+    await jwtTokenVerifier(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(401);

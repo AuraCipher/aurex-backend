@@ -34,6 +34,7 @@ import * as migration025 from './migrations/025_add_voice_threshold';
 import * as migration026 from './migrations/026_db_cleanup';
 import * as migration027 from './migrations/027_update_voice_threshold_to_65';
 import * as migration028 from './migrations/028_service_auth_nonces';
+import * as migration029 from './migrations/029_better_auth_tables';
 import * as mergedSchema from './migrations/B_migration/migrations_001_to_025';
 
 // Define the name for the merged migration to match the production logic
@@ -53,6 +54,7 @@ const migrations = isProduction
       migration026,
       migration027,
       migration028,
+      migration029,
     ]
   : [
       // Dev/existing install: all individual files then 026+
@@ -84,6 +86,7 @@ const migrations = isProduction
       migration026,
       migration027,
       migration028,
+      migration029,
     ];
 
 async function runMigrations() {

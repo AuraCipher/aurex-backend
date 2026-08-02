@@ -24,11 +24,31 @@ export const changePassword = async (req: Request, res: Response, next: NextFunc
     const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [userId]);
     if (result.rowCount === 0) return next(createHttpError(404, 'User not found'));
 
-    const isValid = await bcrypt.compare(current_password, result.rows[0].password_hash);
+    const currentHash = result.rows[0].password_hash as string;
+    const isValid = await bcrypt.compare(current_password, currentHash);
     if (!isValid) return next(createHttpError(400, 'Current password is incorrect'));
 
     const newHash = await bcrypt.hash(new_password, 12);
-    await pool.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [newHash, userId]);
+
+    // Keep BOTH stores in sync in a single transaction: the business users row
+    // and the better-auth credential account.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [newHash, userId]);
+      await client.query(
+        `UPDATE betteraccounts SET "password" = $1
+            WHERE "providerId" = 'credential'
+              AND "userId" = (SELECT better_auth_user_id FROM users WHERE id = $2)`,
+        [newHash, userId]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
 
     res.json({ success: true, message: 'Password changed successfully' });
   } catch (error) {
