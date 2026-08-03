@@ -2,11 +2,10 @@
  * Registration policy constants.
  *
  * Single named constant: the minimum age (in years) a user must be to register.
- * COPPA consumer default and a common app floor. NOTE: this is a policy
- * assumption — confirm with the product owner before enforcing it against
- * Pakistan / South-Asia (the drafting data-protection bill may differ).
+ * Set to 18 (adult). Change this one constant to alter the gate everywhere —
+ * MIN_AGE_MESSAGE below derives its number from it.
  */
-export const MINIMUM_REGISTRATION_AGE = 13;
+export const MINIMUM_REGISTRATION_AGE = 18;
 
 /** Human-readable message shown when a registrant is below the minimum age. */
 export const MIN_AGE_MESSAGE =
