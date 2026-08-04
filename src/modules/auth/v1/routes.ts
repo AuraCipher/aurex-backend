@@ -1,44 +1,79 @@
 import { Router } from "express";
 import { jwtTokenVerifier } from "./signIn/jwtTokenVerifierMiddleware";
 import { loginLimiter, registerLimiter } from "./authRateLimit";
-import { registerValidator } from "./signUp/authValidatorMiddleware";
 import { validateRequest } from "./signUp/validateRequestMiddleWare";
-import { checkUserUnique } from "./signUp/dbCheckMiddleWare";
 import { disposableEmailCheck } from "./signUp/disposableEmailMiddleware";
 import { breachedPasswordCheck } from "./signUp/breachedPasswordMiddleware";
 import { ageGate } from "./signUp/ageGateMiddleware";
 import { loginUser } from "./loginController";
-import { createUser } from "./registrationController";
-import { verifyEmail, resendOtp } from "./verifyEmailController";
 import { getMe } from "./getMeController";
 import { changePassword } from "./changePasswordController";
 import { updateProfile } from "./updateProfileController";
+import {
+  startRegistration,
+  verifyEmailStep,
+  resendEmailOtpStep,
+  profileStep,
+  passwordStep,
+  phoneStep,
+  verifyPhoneStep,
+  resendPhoneOtpStep,
+  consentStep,
+  finalizeStep,
+  getRegistrationStatus,
+} from "./registrationSessionController";
+import {
+  startValidator,
+  verifyEmailValidator,
+  sessionOnlyValidator,
+  profileValidator,
+  passwordValidator,
+  phoneValidator,
+  verifyPhoneValidator,
+  consentValidator,
+  finalizeValidator,
+} from "./registrationStepValidators";
 
 const authRouter = Router();
 
 // POST /login — authenticate existing user
 authRouter.post("/login", loginLimiter, loginUser);
 
-// POST /createUser — register a new account
-// Registration security checks run between validation and uniqueness:
-// disposable email -> breached password -> age gate.
+// ── 7-step registration (Phase B) ────────────────────────────────────────────
+// Step 1 — Email entry. The registerLimiter (60min/3) gates session creation;
+//          later steps are protected by session existence + OTP attempt limits.
 authRouter.post(
-  "/createUser",
+  "/register/start",
   registerLimiter,
-  registerValidator(),
+  startValidator(),
   validateRequest,
   disposableEmailCheck,
-  breachedPasswordCheck,
-  ageGate,
-  checkUserUnique,
-  createUser
+  startRegistration
 );
 
-// POST /verify-email — confirm an emailed OTP and mark the account verified.
-authRouter.post("/verify-email", registerLimiter, verifyEmail);
+// Step 2 — Email OTP verification / resend.
+authRouter.post("/register/verify-email", verifyEmailValidator(), validateRequest, verifyEmailStep);
+authRouter.post("/register/resend-email-otp", sessionOnlyValidator(), validateRequest, resendEmailOtpStep);
 
-// POST /verify-email/resend — issue a fresh OTP (honors resend cooldown).
-authRouter.post("/verify-email/resend", registerLimiter, resendOtp);
+// Step 3 — Name + username + DOB (age-gated).
+authRouter.post("/register/profile", profileValidator(), validateRequest, ageGate, profileStep);
+
+// Step 4 — Password (strength in validator; breach-list check here).
+authRouter.post("/register/password", passwordValidator(), validateRequest, breachedPasswordCheck, passwordStep);
+
+// Step 5 — Phone entry + phone OTP verify/resend.
+authRouter.post("/register/phone", phoneValidator(), validateRequest, phoneStep);
+authRouter.post("/register/verify-phone", verifyPhoneValidator(), validateRequest, verifyPhoneStep);
+authRouter.post("/register/resend-phone-otp", sessionOnlyValidator(), validateRequest, resendPhoneOtpStep);
+
+// Step 6 — Consent.
+authRouter.post("/register/consent", consentValidator(), validateRequest, consentStep);
+
+// Step 7 — Finalize (creates the permanent account, then deletes the session).
+authRouter.post("/register/finalize", finalizeValidator(), validateRequest, finalizeStep);
+
+// Supporting — resumability status for a registration in progress.
+authRouter.get("/register/status", getRegistrationStatus);
 
 // GET /me — get current authenticated user's profile
 authRouter.get("/me", jwtTokenVerifier, getMe);

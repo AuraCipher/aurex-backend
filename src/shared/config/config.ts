@@ -51,6 +51,18 @@ const _config = {
   otp_ttl_minutes: parseInt(process.env.OTP_TTL_MINUTES || "10", 10),
   otp_max_attempts: parseInt(process.env.OTP_MAX_ATTEMPTS || "5", 10),
   otp_resend_cooldown_seconds: parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || "60", 10),
+  // Registration session TTL (Phase B 7-step flow). Sliding window refreshed on
+  // each successful step; a session left idle past this expires and must restart.
+  registration_session_ttl_minutes: parseInt(process.env.REGISTRATION_SESSION_TTL_MINUTES || "45", 10),
+  // registerLimiter ceiling on session creation (step 1). Default 3/hour per IP;
+  // overridable via env for tests/ops.
+  register_rate_limit_max: parseInt(process.env.REGISTER_RATE_LIMIT_MAX || "3", 10),
+  // SMS OTP delivery for the phone step. 'console' logs the code (dev);
+  // 'twilio' requires credentials.
+  sms_delivery_mode: process.env.SMS_DELIVERY_MODE || "console",
+  twilio_account_sid: process.env.TWILIO_ACCOUNT_SID,
+  twilio_auth_token: process.env.TWILIO_AUTH_TOKEN,
+  twilio_from_number: process.env.TWILIO_FROM_NUMBER,
 };
 
 export const config = Object.freeze(_config);
