@@ -384,6 +384,11 @@ function mapUniqueViolation(error: unknown): never {
       code: "email_taken",
     });
   }
+  if (constraint.includes("phone")) {
+    throw createHttpError(409, "That phone number is already in use", {
+      code: "phone_taken",
+    });
+  }
   throw createHttpError(409, "That username is already taken", {
     code: "username_taken",
   });

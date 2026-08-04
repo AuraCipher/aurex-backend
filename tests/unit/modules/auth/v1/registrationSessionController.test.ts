@@ -420,4 +420,37 @@ describe("modules/auth/v1/registrationSessionController", () => {
     expect(error.statusCode).toBe(400);
     expect(error.code).toBe("registration_session_not_found");
   });
+
+  it("step 7 maps phone unique-violation to phone_taken (409)", async () => {
+    const clientQuery = vi.fn();
+    const client = { query: clientQuery, release: vi.fn() };
+    mockConnect.mockResolvedValue(client);
+
+    // Simulate a 23505 unique violation on users_phone_number_verified_unique
+    const pgError = new Error("duplicate key value violates unique constraint") as Error & {
+      code: string;
+      constraint: string;
+    };
+    pgError.code = "23505";
+    pgError.constraint = "users_phone_number_verified_unique";
+
+    clientQuery
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 1 }) // status flip
+      .mockRejectedValueOnce(pgError); // INSERT users throws unique violation
+
+    // getActiveSession (pool.query) before the transaction
+    mockQuery.mockResolvedValueOnce({ rows: [sessionRow({ current_step: 7 })] });
+
+    const { finalizeStep } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mnext = createMockNext();
+    await finalizeStep(req({ registration_session_id: SESSION_ID }), mockRes(), mnext);
+
+    const error = mnext.mock.calls[0][0];
+    expect(error.statusCode).toBe(409);
+    expect(error.code).toBe("phone_taken");
+    expect(error.message).toBe("That phone number is already in use");
+  });
 });
