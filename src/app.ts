@@ -22,7 +22,11 @@ if (config.nodeEnv !== "production") {
     console.log(`Headers:`, JSON.stringify(req.headers, null, 2));
 
     if (Object.keys(req.query).length > 0) {
-      console.log(`Query:`, JSON.stringify(req.query, null, 2));
+      // Redact the single-use alert token if it ever appears in a query string
+      // (the "wasn't me" link) so it is not persisted to dev logs.
+      const sanitizedQuery = { ...req.query };
+      if (sanitizedQuery.token) sanitizedQuery.token = "[REDACTED]";
+      console.log(`Query:`, JSON.stringify(sanitizedQuery, null, 2));
     }
 
     if (Object.keys(req.params).length > 0) {

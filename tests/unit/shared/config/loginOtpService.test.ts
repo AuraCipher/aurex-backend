@@ -49,6 +49,7 @@ describe("shared/config/loginOtpService", () => {
 
   it("issues a login step-up row and returns stepUpId + raw code + TTL", async () => {
     mockQuery
+      .mockResolvedValueOnce({ rowCount: 1 }) // opportunistic DELETE of expired rows
       .mockResolvedValueOnce({ rows: [] }) // active-cooldown check
       .mockResolvedValueOnce({ rowCount: 1 }); // INSERT
 
@@ -67,7 +68,9 @@ describe("shared/config/loginOtpService", () => {
   });
 
   it("refuses to issue within the resend cooldown (otp_resend_cooldown)", async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [{ created_at: new Date() }] });
+    mockQuery
+      .mockResolvedValueOnce({ rowCount: 1 }) // opportunistic DELETE of expired rows
+      .mockResolvedValueOnce({ rows: [{ created_at: new Date() }] });
 
     const { issueLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
@@ -78,19 +81,23 @@ describe("shared/config/loginOtpService", () => {
     });
   });
 
-  it("verifyLoginStepUp consumes the row on a matching code", async () => {
+  it("verifyLoginStepUp consumes the OTP atomically and returns its OWNER's user_id", async () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [otpRow()] }) // SELECT
-      .mockResolvedValueOnce({ rowCount: 1 }); // consumed
+      .mockResolvedValueOnce({ rowCount: 1 }); // atomic consume (RETURNING id)
 
     const { verifyLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    await verifyLoginStepUp(STEP_UP_ID, "123456");
+    // F1 regression: the verified OTP reports which BEATED account it belongs to.
+    const ownerId = await verifyLoginStepUp(STEP_UP_ID, "123456");
+    expect(ownerId).toBe(1);
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("consumed_at = now()"),
       [otpRow().id]
     );
+    // single-use is enforced atomically (only an unconsumed row may flip).
+    expect(mockQuery.mock.calls[1][0]).toContain("AND consumed_at IS NULL");
   });
 
   it("rejects a missing step (step_up_not_found)", async () => {
@@ -160,6 +167,12 @@ describe("shared/config/loginOtpService", () => {
     expect(resent.email).toBe("test@example.com");
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("UPDATE login_otps SET code_hash"),
+      expect.anything()
+    );
+    // A1 regression: resend must refresh created_at so the 60s cooldown slides —
+    // otherwise resends become an unlimited brute-force oracle.
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("created_at = now()"),
       expect.anything()
     );
   });

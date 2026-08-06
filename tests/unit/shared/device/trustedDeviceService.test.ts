@@ -47,16 +47,22 @@ describe("shared/device/trustedDeviceService", () => {
     await expect(findTrustedDevice(1, "fp-other")).resolves.toBeNull();
   });
 
-  it("upsertTrustedDevice writes the INSERT ON CONFLICT with request ip/geo", async () => {
-    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+  it("upsertTrustedDevice demotes peers then writes the INSERT ON CONFLICT with request ip/geo", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rowCount: 1 }) // demote peers (is_current = FALSE)
+      .mockResolvedValueOnce({ rowCount: 1 }); // UPSERT
     const { upsertTrustedDevice } = await import("../../../../src/shared/device/trustedDeviceService");
     await upsertTrustedDevice(1, "fp-abc", "9.9.9.9", GEO);
 
+    // First statement: only one "current" device per user.
+    const demoteSql = mockQuery.mock.calls[0][0] as string;
+    expect(demoteSql).toContain("is_current = FALSE");
+    // Second statement: the UPSERT carrying the request ip/geo.
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO trusted_devices"),
       [1, "fp-abc", "9.9.9.9", "45678", "Islamabad", "PK", 33.69, 73.05]
     );
-    const sql = mockQuery.mock.calls[0][0] as string;
+    const sql = mockQuery.mock.calls[1][0] as string;
     expect(sql).toContain("ON CONFLICT (user_id, device_fingerprint)");
     expect(sql).toContain("is_current = TRUE");
   });

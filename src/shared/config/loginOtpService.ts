@@ -50,10 +50,17 @@ export interface StepUpIssued {
  * cooldown against any still-active step-up for the same user.
  */
 export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
+  // Opportunistic self-cleanup: expired rows for this user never block a new
+  // code and don't accumulate (mirrors the nonce-sweep hygiene).
+  await pool.query(
+    `DELETE FROM login_otps WHERE user_id = $1 AND expires_at < now()`,
+    [userId]
+  );
+
   const latest = await pool.query<LatestStepUpRow>(
     `SELECT created_at
        FROM login_otps
-      WHERE user_id = $1 AND consumed_at IS NULL
+      WHERE user_id = $1 AND consumed_at IS NULL AND expires_at > now()
       ORDER BY created_at DESC
       LIMIT 1`,
     [userId]
@@ -88,13 +95,17 @@ export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
 /**
  * Verify a submitted `code` for an active step-up by its `step_up_id`. On
  * success the row is consumed (single-use) so the same code can't be replayed.
+ *
+ * Returns the BUSINESS user id the OTP was minted for — callers MUST reject a
+ * login whose `identifier` resolves to a different user (the "step-up OTP is a
+ * second factor for a SPECIFIC account" guarantee).
  */
 export async function verifyLoginStepUp(
   stepUpId: string,
   code: string
-): Promise<void> {
+): Promise<number> {
   const result = await pool.query<StepUpRow>(
-    `SELECT id, step_up_id, code_hash, attempts, max_attempts, expires_at, consumed_at
+    `SELECT id, step_up_id, code_hash, attempts, max_attempts, expires_at, consumed_at, user_id
        FROM login_otps
       WHERE step_up_id = $1 AND consumed_at IS NULL
       ORDER BY created_at DESC
@@ -141,9 +152,20 @@ export async function verifyLoginStepUp(
     });
   }
 
-  await pool.query(`UPDATE login_otps SET consumed_at = now() WHERE id = $1`, [
-    row.id,
-  ]);
+  // Atomic single-use claim: only an unconsumed row can flip to consumed. A zero
+  // rowCount means another concurrent request already consumed it (TOCTOU guard).
+  const consumed = await pool.query<{ id: number }>(
+    `UPDATE login_otps SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL
+       RETURNING id`,
+    [row.id]
+  );
+  if (consumed.rowCount !== 1) {
+    throw createHttpError(404, "No pending step-up verification found", {
+      code: "step_up_not_found",
+    });
+  }
+
+  return row.user_id;
 }
 
 /**
@@ -186,8 +208,13 @@ export async function resendLoginStepUp(
 
   const code = generateOtp();
   const expiresAt = new Date(Date.now() + config.step_up_ttl_minutes * 60 * 1000);
+  // Security: refresh created_at on EVERY resend so the cooldown window slides
+  // (an attacker cannot turn resends into an unlimited brute-force: 5 guesses
+  // per code, at most 1 resend per cooldown window). attempts resets to 0 only
+  // because the code_hash CHANGED — the old attempts were against the old code.
   await pool.query(
-    `UPDATE login_otps SET code_hash = $1, expires_at = $2, attempts = 0 WHERE id = $3`,
+    `UPDATE login_otps SET code_hash = $1, expires_at = $2, attempts = 0, created_at = now()
+      WHERE id = $3`,
     [hashOtp(code), expiresAt, row.id]
   );
 

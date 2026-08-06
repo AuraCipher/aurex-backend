@@ -23,13 +23,17 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
   try {
     const { stepUpId, code, identifier, password } = req.body;
 
-    // 1. Verify + consume the step-up OTP (throws otp_* / step_up_not_found).
-    await verifyLoginStepUp(stepUpId, code);
+    // 1. Verify + consume the step-up OTP (single-use). The OTP row is minted
+    //    for a SPECIFIC account — its user_id is returned and MUST match the
+    //    account being logged in. Otherwise an attacker who owns a step-up on
+    //    their own account could use it to log in as the victim (the emailed
+    //    code was never sent to the victim's inbox).
+    const otpUserId = await verifyLoginStepUp(stepUpId, code);
 
     // 2. Re-select and re-verify the credentials on THIS request (never trust
     //    the login request's earlier verification — this is a new request).
     const result = await pool.query<UserRow>(
-      `SELECT id, email, password_hash, first_name, last_name,
+      `SELECT id, username, email, password_hash, first_name, last_name,
               first_login_completed, voice_registered, voice_lock_enabled, is_admin,
               is_verified, better_auth_user_id, forced_password_reset
          FROM users WHERE email = $1 OR username = $1`,
@@ -38,6 +42,13 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
     const user = result.rows[0];
     if (!user) {
       return next(createHttpError(401, "Invalid email, username, or password"));
+    }
+    // The step-up OTP is bound to ONE account. A mismatch means the requester
+    // is trying to use their own code to sign in as someone else — reject.
+    if (user.id !== otpUserId) {
+      return next(createHttpError(403, "This verification code is for a different account", {
+        code: "step_up_account_mismatch",
+      }));
     }
     if (!user.is_verified) {
       return next(
@@ -51,7 +62,7 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
         createHttpError(
           403,
           "Account locked for security review — contact support to reset your password.",
-          { code: "impossible_travel" }
+          { code: "account_locked" }
         )
       );
     }

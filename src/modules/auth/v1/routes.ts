@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { jwtTokenVerifier } from "./signIn/jwtTokenVerifierMiddleware";
-import { loginLimiter, registerLimiter } from "./authRateLimit";
+import { loginLimiter, accountLoginLimiter, registerLimiter } from "./authRateLimit";
 import { validateRequest } from "./signUp/validateRequestMiddleWare";
 import { disposableEmailCheck } from "./signUp/disposableEmailMiddleware";
 import { breachedPasswordCheck } from "./signUp/breachedPasswordMiddleware";
@@ -50,7 +50,7 @@ const authRouter = Router();
 // POST /login — authenticate existing user (extended with the device/location
 // memory decision tree: new/unknown devices get a step-up OTP, trusted devices
 // pass silently, impossible travel is blocked).
-authRouter.post("/login", loginLimiter, loginUser);
+authRouter.post("/login", loginLimiter, accountLoginLimiter, loginUser);
 
 // POST /login/step-up/verify — complete a new-device login with the emailed code
 // (also under loginLimiter as defense-in-depth).

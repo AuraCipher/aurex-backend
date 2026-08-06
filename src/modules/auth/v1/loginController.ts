@@ -117,7 +117,10 @@ type DeviceDecision =
 /**
  * The device/location decision tree. Runs AFTER the password + is_verified gates
  * and BEFORE any session is minted. Rules (locked):
- *  - revoked device        → 403 device_revoked
+ *  - revoked device        → treated as an UNKNOWN device: step-up again (a
+ *    successful verify re-promotes the same row). Per spec, revoking a device
+ *    "forces that device to go through unknown-device step-up again" — never a
+ *    hard block that would lock the owner out of their own browser.
  *  - new device + impossible travel → lock the account (forced_password_reset)
  *    and 403 impossible_travel
  *  - new device (else)     → step-up: issue a login OTP, return 202
@@ -133,17 +136,13 @@ async function evaluateDevice(
   const geo = await lookupGeo(ip);
   const ctx: DeviceContext = { fp, ip, geo };
 
-  const device = await findTrustedDevice(user.id, fp);
+  let device = await findTrustedDevice(user.id, fp);
 
   if (device && device.trust_status === "revoked") {
-    return {
-      kind: "block",
-      error: createHttpError(
-        403,
-        "This device has been revoked. Please verify again to continue.",
-        { code: "device_revoked" }
-      ),
-    };
+    // Revoked == unknown for decision purposes: fall through to the new-device
+    // branch so the next login mints a step-up OTP, and a successful verify
+    // re-promotes the SAME row (upsertTrustedDevice). Row kept for travel history.
+    device = null;
   }
 
   if (!device) {
@@ -208,23 +207,46 @@ async function handleStepUp(
   next: NextFunction
 ): Promise<void> {
   const { stepUpId, code, expiresIn } = await issueLoginStepUp(user.id);
-  await sendOtp(user.email, code);
 
-  const rawToken = await issueLoginAlert(user.id, ctx.fp);
-  const alertLink = `${config.backend_public_base_url}/api/v1/auth/login/alert?token=${rawToken}&device=${encodeURIComponent(ctx.fp)}`;
-  const userAgent =
-    typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "";
-  const text = buildAlertEmailText({
-    userAgent,
-    geo: ctx.geo,
-    fp: ctx.fp,
-    alertLink,
+  // Fire-and-forget the OTP email: the code is ALREADY persisted in login_otps
+  // and the resend endpoint is the recovery path, so SMTP latency/outage must
+  // never block the 202 (email delivery is a delivery concern, not the auth
+  // decision). Same principle as the new-location notification.
+  void sendOtp(user.email, code).catch((error) => {
+    console.error(
+      `[device-memory] step-up OTP email failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
   });
-  await sendNotificationEmail(
-    user.email,
-    "New device signed in to your Aurex account",
-    text
-  );
+
+  // Best-effort "wasn't me" alert token: a failure here must NOT break the
+  // step-up (the user still got the code; they just lack the revoke link).
+  let trustLinkSent = false;
+  try {
+    const rawToken = await issueLoginAlert(user.id, ctx.fp);
+    const alertLink = `${config.backend_public_base_url}/api/v1/auth/login/alert?token=${rawToken}&device=${encodeURIComponent(ctx.fp)}`;
+    const userAgent =
+      typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "";
+    const text = buildAlertEmailText({
+      userAgent,
+      geo: ctx.geo,
+      fp: ctx.fp,
+      alertLink,
+    });
+    fireAndForgetNotification(
+      user.email,
+      "New device signed in to your Aurex account",
+      text
+    );
+    trustLinkSent = true;
+  } catch (tokenError) {
+    console.error(
+      `[device-memory] alert-token issuance failed (step-up continues): ${
+        tokenError instanceof Error ? tokenError.message : String(tokenError)
+      }`
+    );
+  }
 
   res.status(202).json({
     success: true,
@@ -234,7 +256,7 @@ async function handleStepUp(
     step_up_id: stepUpId,
     expires_in: expiresIn,
     device_fingerprint: ctx.fp,
-    trust_link_sent: true,
+    trust_link_sent: trustLinkSent,
     sent_to: maskEmail(user.email),
   });
 }
@@ -243,7 +265,7 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { identifier, password } = req.body;
 
-    const query = `SELECT id, email, password_hash, first_name, last_name,
+    const query = `SELECT id, username, email, password_hash, first_name, last_name,
                    first_login_completed, voice_registered, voice_lock_enabled, is_admin,
                    is_verified, better_auth_user_id, forced_password_reset
                    FROM users WHERE email = $1 OR username = $1`;
@@ -272,14 +294,16 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
       );
     }
 
-    // Impossible-travel lockdown gate (section D). When set, NO device or
-    // spoofed header can bypass — support must clear the flag.
+    // Account lockdown gate (set by impossible-travel OR the "wasn't me" alert).
+    // When set, NO device or spoofed header can bypass — support must clear the
+    // flag. Distinct code (account_locked) so clients can tell a lockdown from
+    // an impossible-travel block at this request.
     if (user.forced_password_reset) {
       return next(
         createHttpError(
           403,
           "Account locked for security review — contact support to reset your password.",
-          { code: "impossible_travel" }
+          { code: "account_locked" }
         )
       );
     }

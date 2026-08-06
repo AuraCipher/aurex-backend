@@ -88,6 +88,13 @@ export async function upsertTrustedDevice(
   ip: string,
   geo: GeoLookup
 ): Promise<void> {
+  // Exactly one device is "current" per user: demote every other row first, then
+  // this upsert (re)marks the issuing device as current. Two statements are not
+  // atomic, but this is bookkeeping — callers already tolerate failure.
+  await pool.query(
+    `UPDATE trusted_devices SET is_current = FALSE WHERE user_id = $1`,
+    [userId]
+  );
   await pool.query(
     `INSERT INTO trusted_devices
         (user_id, device_fingerprint, last_ip, last_asn, last_city, last_country,

@@ -112,11 +112,12 @@ describe("modules/auth/v1/stepUpController", () => {
     (await import("../../../../../src/modules/auth/v1/stepUpController")).verifyStepUp;
 
   it("verifies the OTP, trusts the device (UPSERT) and mints a session", async () => {
-    // 1 login_otps SELECT · 2 consume · 3 user SELECT · 4 trusted_devices UPSERT
+    // login_otps SELECT · consume · user SELECT · is_current demote · UPSERT
     mockQuery
       .mockResolvedValueOnce({ rows: [stepUpRow()] })
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rows: [user()] })
+      .mockResolvedValueOnce({ rowCount: 0 }) // demote peers (is_current=FALSE)
       .mockResolvedValueOnce({ rowCount: 1 });
 
     const verifyStepUp = await importVerify();
@@ -179,7 +180,7 @@ describe("modules/auth/v1/stepUpController", () => {
     expect(error.code).toBe("otp_expired");
   });
 
-  it("locked account → 403 impossible_travel even after a valid code", async () => {
+  it("locked account → 403 account_locked even after a valid code", async () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [stepUpRow()] }) // SELECT + consume
       .mockResolvedValueOnce({ rowCount: 1 })
@@ -190,7 +191,27 @@ describe("modules/auth/v1/stepUpController", () => {
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(403);
-    expect(error.code).toBe("impossible_travel");
+    expect(error.code).toBe("account_locked");
     expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects a step-up OTP minted for a DIFFERENT account (step_up_account_mismatch)", async () => {
+    // The login_otps row belongs to user 99, but the identifier resolves to user 1.
+    // F1 regression: the emailed code is a second factor for ONE account, so an
+    // attacker with their own valid step-up must NOT be able to log in as a victim.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow({ user_id: 99 })] }) // SELECT + consume (user 99)
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [user()] }); // user SELECT resolves to id 1
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("step_up_account_mismatch");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+    // Never trusts the device or mints a session for the target.
+    expect(mockQuery.mock.calls.find((c) => (c[0] as string).includes("INSERT INTO trusted_devices"))).toBeUndefined();
   });
 });

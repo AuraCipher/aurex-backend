@@ -295,7 +295,7 @@ describe("modules/auth/v1/loginController", () => {
     expect(mockRes.status).toHaveBeenCalledWith(200);
   });
 
-  it("revoked device → next(403) device_revoked, NO session", async () => {
+  it("revoked device → treated as UNKNOWN → 202 step-up required, NO session", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
     mockCompare.mockResolvedValueOnce(true);
     mockFindTrustedDevice.mockResolvedValue({ ...TRUSTED_DEVICE, trust_status: "revoked" });
@@ -303,13 +303,13 @@ describe("modules/auth/v1/loginController", () => {
     const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
-    const error = mockNext.mock.calls[0][0];
-    expect(error.statusCode).toBe(403);
-    expect(error.code).toBe("device_revoked");
+    // Spec: revoking forces the device through unknown-device step-up again.
+    expect(mockRes.status).toHaveBeenCalledWith(202);
+    expect(mockIssueLoginStepUp).toHaveBeenCalled();
     expect(mockSignInEmail).not.toHaveBeenCalled();
   });
 
-  it("forced_password_reset user → next(403) impossible_travel, NO session", async () => {
+  it("forced_password_reset user → next(403) account_locked, NO session", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [pairedUser({ forced_password_reset: true })] });
     mockCompare.mockResolvedValueOnce(true);
 
@@ -318,7 +318,7 @@ describe("modules/auth/v1/loginController", () => {
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(403);
-    expect(error.code).toBe("impossible_travel");
+    expect(error.code).toBe("account_locked");
     expect(mockSignInEmail).not.toHaveBeenCalled();
   });
 
