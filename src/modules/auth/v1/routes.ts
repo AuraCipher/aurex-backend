@@ -33,11 +33,61 @@ import {
   consentValidator,
   finalizeValidator,
 } from "./registrationStepValidators";
+import { verifyStepUp, resendStepUp } from "./stepUpController";
+import {
+  listDevicesController,
+  deleteDeviceController,
+  alertWasNotMeController,
+} from "./deviceListController";
+import {
+  stepUpVerifyValidator,
+  stepUpResendValidator,
+  deviceIdParamValidator,
+} from "./stepUpValidators";
 
 const authRouter = Router();
 
-// POST /login — authenticate existing user
+// POST /login — authenticate existing user (extended with the device/location
+// memory decision tree: new/unknown devices get a step-up OTP, trusted devices
+// pass silently, impossible travel is blocked).
 authRouter.post("/login", loginLimiter, loginUser);
+
+// POST /login/step-up/verify — complete a new-device login with the emailed code
+// (also under loginLimiter as defense-in-depth).
+authRouter.post(
+  "/login/step-up/verify",
+  loginLimiter,
+  stepUpVerifyValidator(),
+  validateRequest,
+  verifyStepUp
+);
+
+// POST /login/step-up/resend — reissue the step-up code for an active step.
+authRouter.post(
+  "/login/step-up/resend",
+  loginLimiter,
+  stepUpResendValidator(),
+  validateRequest,
+  resendStepUp
+);
+
+// GET /login/alert?token=...&device=... — OPEN: "this wasn't me" link emailed
+// on a new-device / new-location sign-in. The token itself is the bearer
+// credential (no session exists, so no JWT guard). Verifying revokes every
+// session + locks the account for a forced password reset.
+authRouter.get("/login/alert", alertWasNotMeController);
+
+// GET /devices — list the current user's trusted devices (privacy-safe fields).
+authRouter.get("/devices", jwtTokenVerifier, listDevicesController);
+
+// DELETE /devices/:id — revoke a trusted device.
+authRouter.delete(
+  "/devices/:id",
+  jwtTokenVerifier,
+  deviceIdParamValidator(),
+  validateRequest,
+  deleteDeviceController
+);
 
 // ── 7-step registration (Phase B) ────────────────────────────────────────────
 // Step 1 — Email entry. The registerLimiter (60min/3) gates session creation;

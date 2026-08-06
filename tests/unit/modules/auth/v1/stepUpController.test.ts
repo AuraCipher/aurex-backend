@@ -1,0 +1,196 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createHash } from "crypto";
+import { createMockReq, createMockRes, createMockNext } from "../../../../fixtures/mock-express";
+import { createBcryptModule } from "../../../../fixtures/mock-bcrypt";
+import { createSampleUser } from "../../../../fixtures/sample-db-rows";
+
+const { mockCompare } = createBcryptModule();
+const mockQuery = vi.fn();
+const mockConnect = vi.fn();
+const mockSignInEmail = vi.fn();
+const mockPair = vi.fn();
+const mockSendOtp = vi.fn();
+const mockComputeFingerprint = vi.fn();
+const mockClientIp = vi.fn();
+const mockLookupGeo = vi.fn();
+const { mockConfig } = vi.hoisted(() => ({
+  mockConfig: {
+    trust_proxy: false,
+    otp_resend_cooldown_seconds: 60,
+    step_up_ttl_minutes: 10,
+    otp_max_attempts: 5,
+  },
+}));
+
+vi.mock("../../../../../src/shared/db/pool", () => ({
+  pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
+}));
+vi.mock("bcryptjs", () => ({
+  hash: vi.fn(),
+  compare: mockCompare,
+  default: { hash: vi.fn(), compare: mockCompare },
+}));
+vi.mock("../../../../../src/shared/auth/betterAuth", () => ({
+  auth: { api: { signInEmail: mockSignInEmail } },
+}));
+vi.mock("../../../../../src/shared/auth/pairBetterAuthUser", () => ({
+  pairBetterAuthUser: mockPair,
+}));
+vi.mock("../../../../../src/shared/config/config", () => ({ config: mockConfig }));
+vi.mock("../../../../../src/shared/config/emailService", () => ({
+  sendOtp: mockSendOtp,
+  sendNotificationEmail: vi.fn(),
+}));
+vi.mock("../../../../../src/shared/config/otpService", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../../../../src/shared/config/otpService")
+  >();
+  return { ...actual, generateOtp: () => "123456" };
+});
+vi.mock("../../../../../src/shared/device/deviceFingerprint", () => ({
+  computeDeviceFingerprint: mockComputeFingerprint,
+}));
+vi.mock("../../../../../src/shared/device/requestIp", () => ({
+  clientIp: mockClientIp,
+}));
+vi.mock("../../../../../src/shared/device/geoService", () => ({
+  lookupGeo: mockLookupGeo,
+}));
+
+const STEP_UP_ID = "11111111-2222-3333-4444-555555555555";
+const CODE_HASH = createHash("sha256").update("123456").digest("hex");
+
+function stepUpRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    step_up_id: STEP_UP_ID,
+    user_id: 1,
+    code_hash: CODE_HASH,
+    attempts: 0,
+    max_attempts: 5,
+    expires_at: new Date(Date.now() + 600_000),
+    consumed_at: null,
+    created_at: new Date(Date.now() - 120_000),
+    ...overrides,
+  };
+}
+
+function user(overrides: Record<string, unknown> = {}) {
+  const u = createSampleUser({ first_login_completed: true }) as Record<string, unknown>;
+  u.better_auth_user_id = "paired-id";
+  u.forced_password_reset = false;
+  return { ...u, ...overrides };
+}
+
+describe("modules/auth/v1/stepUpController", () => {
+  let mockReq: any;
+  let mockRes: any;
+  let mockNext: any;
+
+  beforeEach(() => {
+    mockReq = createMockReq({
+      body: {
+        stepUpId: STEP_UP_ID,
+        code: "123456",
+        identifier: "test@example.com",
+        password: "correctpassword",
+      },
+    });
+    mockRes = createMockRes();
+    mockNext = createMockNext();
+    vi.clearAllMocks();
+
+    mockComputeFingerprint.mockReturnValue("fp-abc");
+    mockClientIp.mockReturnValue("127.0.0.1");
+    mockLookupGeo.mockResolvedValue({ lat: null, lon: null, city: null, country: null, asn: null });
+    mockCompare.mockResolvedValue(true);
+    mockSignInEmail.mockResolvedValue({ token: "better-auth-token", user: {} });
+    mockSendOtp.mockResolvedValue(undefined);
+  });
+
+  const importVerify = async () =>
+    (await import("../../../../../src/modules/auth/v1/stepUpController")).verifyStepUp;
+
+  it("verifies the OTP, trusts the device (UPSERT) and mints a session", async () => {
+    // 1 login_otps SELECT · 2 consume · 3 user SELECT · 4 trusted_devices UPSERT
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow()] })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [user()] })
+      .mockResolvedValueOnce({ rowCount: 1 });
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(200);
+    expect(mockRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true, token: "better-auth-token" })
+    );
+    expect(mockSignInEmail).toHaveBeenCalledWith({
+      body: { email: "test@example.com", password: "correctpassword" },
+    });
+    // the trusted_devices UPSERT SQL went through the pool
+    const upsertCall = mockQuery.mock.calls.find((c) => (c[0] as string).includes("INSERT INTO trusted_devices"));
+    expect(upsertCall).toBeTruthy();
+    expect(upsertCall?.[0]).toContain("ON CONFLICT (user_id, device_fingerprint)");
+    expect(upsertCall?.[1]).toEqual([1, "fp-abc", "127.0.0.1", null, null, null, null, null]);
+    // the login_otps consume went through the pool
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("consumed_at = now()"),
+      [1]
+    );
+  });
+
+  it("wrong code → 400 otp_invalid and NO session", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow()] }) // SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }); // attempts UPDATE
+    mockReq.body.code = "999999";
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.code).toBe("otp_invalid");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  it("exhausted step-up → 429 otp_attempts_exhausted", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [stepUpRow({ attempts: 5, max_attempts: 5 })] });
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(429);
+    expect(error.code).toBe("otp_attempts_exhausted");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  it("expired step-up → 400 otp_expired", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [stepUpRow({ expires_at: new Date(Date.now() - 10_000) })] });
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.code).toBe("otp_expired");
+  });
+
+  it("locked account → 403 impossible_travel even after a valid code", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow()] }) // SELECT + consume
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [user({ forced_password_reset: true })] }); // user SELECT
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("impossible_travel");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+});

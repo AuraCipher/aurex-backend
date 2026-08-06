@@ -1,0 +1,199 @@
+import crypto from "crypto";
+import createHttpError from "http-errors";
+import { pool } from "../db/pool";
+import { config } from "./config";
+import { generateOtp, hashOtp } from "./otpService";
+
+/**
+ * Step-up login OTP lifecycle.
+ *
+ * A step-up OTP is minted when an unknown/new device tries to log in: instead of
+ * handing out a session, the backend issues a `login_otps` row keyed by a random
+ * `step_up_id` (uuid) and emails the 6-digit code. Verifying the code on
+ * /login/step-up/verify upgrades the unproven device to a trusted device and
+ * mints the real session.
+ *
+ * Shares the Phase A primitives (generateOtp/hashOtp) and the exact security
+ * properties of email_verifications / registration_otps: sha256-hex code stored
+ * (raw never persisted), single-use (consumed_at), attempt-limited, time-limited
+ * and a 60s resend cooldown. The `step_up_id` is what the client round-trips; the
+ * raw code is never returned to the API caller (only emailed).
+ */
+
+interface LatestStepUpRow {
+  created_at: Date;
+}
+
+interface StepUpRow {
+  step_up_id: string;
+  id: number;
+  user_id: number;
+  code_hash: string;
+  attempts: number;
+  max_attempts: number;
+  expires_at: Date;
+  consumed_at: Date | null;
+  created_at: Date;
+}
+
+export interface StepUpIssued {
+  /** Random uuid bound to this step-up attempt; sent to the client. */
+  stepUpId: string;
+  /** Raw 6-digit code — emailed, never returned to the API caller. */
+  code: string;
+  /** TTL in seconds. */
+  expiresIn: number;
+}
+
+/**
+ * Issue a fresh step-up OTP for a login on a new device. Enforces the resend
+ * cooldown against any still-active step-up for the same user.
+ */
+export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
+  const latest = await pool.query<LatestStepUpRow>(
+    `SELECT created_at
+       FROM login_otps
+      WHERE user_id = $1 AND consumed_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [userId]
+  );
+
+  const pending = latest.rows[0];
+  if (pending) {
+    const cooldownMs = config.otp_resend_cooldown_seconds * 1000;
+    const elapsed = Date.now() - new Date(pending.created_at).getTime();
+    if (elapsed < cooldownMs) {
+      const remaining = Math.ceil((cooldownMs - elapsed) / 1000);
+      throw createHttpError(
+        429,
+        `Please wait ${remaining}s before requesting a new code`,
+        { code: "otp_resend_cooldown" }
+      );
+    }
+  }
+
+  const stepUpId = crypto.randomUUID();
+  const code = generateOtp();
+  const expiresAt = new Date(Date.now() + config.step_up_ttl_minutes * 60 * 1000);
+  await pool.query(
+    `INSERT INTO login_otps (step_up_id, user_id, code_hash, max_attempts, expires_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [stepUpId, userId, hashOtp(code), config.otp_max_attempts, expiresAt]
+  );
+
+  return { stepUpId, code, expiresIn: config.step_up_ttl_minutes * 60 };
+}
+
+/**
+ * Verify a submitted `code` for an active step-up by its `step_up_id`. On
+ * success the row is consumed (single-use) so the same code can't be replayed.
+ */
+export async function verifyLoginStepUp(
+  stepUpId: string,
+  code: string
+): Promise<void> {
+  const result = await pool.query<StepUpRow>(
+    `SELECT id, step_up_id, code_hash, attempts, max_attempts, expires_at, consumed_at
+       FROM login_otps
+      WHERE step_up_id = $1 AND consumed_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    [stepUpId]
+  );
+
+  const row = result.rows[0];
+  if (!row) {
+    throw createHttpError(404, "No pending step-up verification found", {
+      code: "step_up_not_found",
+    });
+  }
+
+  if (row.attempts >= row.max_attempts) {
+    throw createHttpError(
+      429,
+      "Too many verification attempts. Please request a new code.",
+      { code: "otp_attempts_exhausted" }
+    );
+  }
+
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    throw createHttpError(400, "Verification code has expired", {
+      code: "otp_expired",
+    });
+  }
+
+  if (hashOtp(code) !== row.code_hash) {
+    const newAttempts = row.attempts + 1;
+    await pool.query(`UPDATE login_otps SET attempts = $1 WHERE id = $2`, [
+      newAttempts,
+      row.id,
+    ]);
+    if (newAttempts >= row.max_attempts) {
+      throw createHttpError(
+        429,
+        "Too many verification attempts. Please request a new code.",
+        { code: "otp_attempts_exhausted" }
+      );
+    }
+    throw createHttpError(400, "Incorrect verification code", {
+      code: "otp_invalid",
+    });
+  }
+
+  await pool.query(`UPDATE login_otps SET consumed_at = now() WHERE id = $1`, [
+    row.id,
+  ]);
+}
+
+/**
+ * Reissue the code for an already-active step-up (resend), honoring the same
+ * cooldown as issue. Returns the new code (for emailing — never returned to the
+ * caller) plus the account's email address, resolved via a users join so the
+ * controller can deliver the code.
+ */
+export async function resendLoginStepUp(
+  stepUpId: string
+): Promise<{ code: string; expiresIn: number; email: string }> {
+  const result = await pool.query<(StepUpRow & { email: string })>(
+    `SELECT o.id, o.step_up_id, o.code_hash, o.attempts, o.max_attempts,
+            o.expires_at, o.created_at, o.consumed_at, u.email
+       FROM login_otps o
+       JOIN users u ON u.id = o.user_id
+      WHERE o.step_up_id = $1 AND o.consumed_at IS NULL
+      ORDER BY o.created_at DESC
+      LIMIT 1`,
+    [stepUpId]
+  );
+
+  const row = result.rows[0];
+  if (!row) {
+    throw createHttpError(404, "No active step-up found to resend", {
+      code: "step_up_not_found",
+    });
+  }
+
+  const cooldownMs = config.otp_resend_cooldown_seconds * 1000;
+  const elapsedMs = Date.now() - new Date(row.created_at).getTime();
+  if (elapsedMs < cooldownMs) {
+    const remaining = Math.ceil((cooldownMs - elapsedMs) / 1000);
+    throw createHttpError(
+      429,
+      `Please wait ${remaining}s before requesting a new code`,
+      { code: "otp_resend_cooldown" }
+    );
+  }
+
+  const code = generateOtp();
+  const expiresAt = new Date(Date.now() + config.step_up_ttl_minutes * 60 * 1000);
+  await pool.query(
+    `UPDATE login_otps SET code_hash = $1, expires_at = $2, attempts = 0 WHERE id = $3`,
+    [hashOtp(code), expiresAt, row.id]
+  );
+
+  return {
+    code,
+    expiresIn: config.step_up_ttl_minutes * 60,
+    email: row.email,
+  };
+}

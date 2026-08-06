@@ -1,32 +1,242 @@
 import { Request, Response, NextFunction } from "express";
 import { pool } from "../../../shared/db/pool";
-import { auth } from "../../../shared/auth/betterAuth";
-import { pairBetterAuthUser } from "../../../shared/auth/pairBetterAuthUser";
-import createHttpError from "http-errors";
+import createHttpError, { HttpError } from "http-errors";
 import bcrypt from "bcryptjs";
+import { config } from "../../../shared/config/config";
+import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
+import { clientIp } from "../../../shared/device/requestIp";
+import { lookupGeo, GeoLookup } from "../../../shared/device/geoService";
+import {
+  isImpossibleTravel,
+  haversineKm,
+} from "../../../shared/device/impossibleTravel";
+import {
+  findTrustedDevice,
+  upsertTrustedDevice,
+  findTravelReference,
+  issueLoginAlert,
+  TrustedDeviceRow,
+} from "../../../shared/device/trustedDeviceService";
+import { issueLoginStepUp } from "../../../shared/config/loginOtpService";
+import { sendOtp, sendNotificationEmail } from "../../../shared/config/emailService";
+import { UserRow, mintSession } from "./loginSession";
 
-interface UserRow {
-  id: number;
-  username: string;
-  email: string;
-  password_hash: string;
-  first_name: string;
-  last_name: string;
-  first_login_completed: boolean;
-  voice_registered: boolean;
-  voice_lock_enabled: boolean;
-  is_admin: boolean;
-  is_verified: boolean;
-  better_auth_user_id: string | null;
+/** `t***@example.com` — enough to confirm which account received the code. */
+function maskEmail(email: string): string {
+  const at = email.indexOf("@");
+  if (at <= 0) return email;
+  const local = email.slice(0, at);
+  const domain = email.slice(at);
+  const shown = local.slice(0, Math.min(2, local.length));
+  const stars = "*".repeat(Math.max(local.length - shown.length, 1));
+  return `${shown}${stars}${domain}`;
 }
 
-function isLoginApiError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const candidate = error as { statusCode?: number; status?: number; code?: string };
-  const status = candidate.statusCode ?? candidate.status;
-  if (status === 401) return true;
-  const code = candidate.code ?? "";
-  return ["INVALID_EMAIL_OR_PASSWORD", "UNAUTHORIZED", "INVALID_PASSWORD"].includes(code);
+/** Build the "new sign-in" alert email body, including the "wasn't me" link. */
+function buildAlertEmailText(opts: {
+  userAgent: string;
+  geo: GeoLookup;
+  fp: string;
+  alertLink: string;
+}): string {
+  const location =
+    opts.geo.city && opts.geo.country
+      ? `${opts.geo.city}, ${opts.geo.country}`
+      : opts.geo.country ?? "unknown location";
+  return [
+    `A sign-in from a new device was detected on your Aurex account.`,
+    ``,
+    `Signed in from: ${opts.userAgent || "unknown browser"}`,
+    `Location: ${location}`,
+    `Device fingerprint: ${opts.fp}`,
+    `Time: ${new Date().toISOString()}`,
+    ``,
+    `If this was NOT you, click this link NOW to secure your account:`,
+    `${opts.alertLink}`,
+    ``,
+    `This will immediately sign out every device, revoke this sign-in, and lock`,
+    `the account for review until contact with support.`,
+    ``,
+    `If this was you, you can ignore this email.`,
+    `We never email you asking for your password.`,
+  ].join("\n");
+}
+
+/**
+ * New-location heuristic for a KNOWN trusted device: fire a notification when the
+ * country changed, or both peaks have coordinates and are >100 km apart. GeoIP
+ * degraded (all nulls) → no notification (locked decision).
+ */
+function isNewLocation(device: TrustedDeviceRow, geo: GeoLookup): boolean {
+  if (!geo.country && !geo.city) return false;
+  if (
+    device.last_country !== null &&
+    geo.country !== null &&
+    device.last_country !== geo.country
+  ) {
+    return true;
+  }
+  if (
+    geo.lat !== null &&
+    geo.lon !== null &&
+    device.last_lat !== null &&
+    device.last_lon !== null
+  ) {
+    return haversineKm(device.last_lat, device.last_lon, geo.lat, geo.lon) > 100;
+  }
+  return false;
+}
+
+/** Notifications must never block a successful login (async, logged on failure). */
+function fireAndForgetNotification(
+  email: string,
+  subject: string,
+  text: string
+): void {
+  void sendNotificationEmail(email, subject, text).catch((error) => {
+    console.error(
+      `[device-memory] notification email failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  });
+}
+
+/** Context captured for the device decision. */
+interface DeviceContext {
+  fp: string;
+  ip: string;
+  geo: GeoLookup;
+}
+
+type DeviceDecision =
+  | { kind: "proceed"; ctx: DeviceContext; device: TrustedDeviceRow }
+  | { kind: "step_up"; ctx: DeviceContext }
+  | { kind: "block"; error: HttpError };
+
+/**
+ * The device/location decision tree. Runs AFTER the password + is_verified gates
+ * and BEFORE any session is minted. Rules (locked):
+ *  - revoked device        → 403 device_revoked
+ *  - new device + impossible travel → lock the account (forced_password_reset)
+ *    and 403 impossible_travel
+ *  - new device (else)     → step-up: issue a login OTP, return 202
+ *  - known trusted device  → always allowed; login proceeds (upsert + optional
+ *    new-location notification happen after the session is minted)
+ */
+async function evaluateDevice(
+  user: UserRow,
+  req: Request
+): Promise<DeviceDecision> {
+  const fp = computeDeviceFingerprint(req.headers);
+  const ip = clientIp(req);
+  const geo = await lookupGeo(ip);
+  const ctx: DeviceContext = { fp, ip, geo };
+
+  const device = await findTrustedDevice(user.id, fp);
+
+  if (device && device.trust_status === "revoked") {
+    return {
+      kind: "block",
+      error: createHttpError(
+        403,
+        "This device has been revoked. Please verify again to continue.",
+        { code: "device_revoked" }
+      ),
+    };
+  }
+
+  if (!device) {
+    // New device. Impossible-travel only applies when (a) current geo is known
+    // and (b) some other trusted device row carries coordinates to compare.
+    if (geo.lat !== null && geo.lon !== null) {
+      const reference = await findTravelReference(user.id);
+      if (reference) {
+        const impossible = isImpossibleTravel({
+          lastLat: reference.lastLat,
+          lastLon: reference.lastLon,
+          lastSeenAt: reference.lastSeenAt,
+          curLat: geo.lat,
+          curLon: geo.lon,
+        });
+        if (impossible) {
+          // Lock the account IN THE SAME step as blocking so a later login can't
+          // dodge the flag by spoofing headers/device. Deliberately no
+          // self-service reset; support clears the flag after resetting the
+          // password (section D).
+          await pool.query(
+            "UPDATE users SET forced_password_reset = TRUE WHERE id = $1",
+            [user.id]
+          );
+          fireAndForgetNotification(
+            user.email,
+            "Security alert: blocked sign-in on your Aurex account",
+            [
+              `A sign-in from a physically impossible location was blocked on your Aurex account.`,
+              `Time: ${new Date().toISOString()}`,
+              `Device fingerprint: ${fp}`,
+              `If this was not you, your password may be compromised — contact support immediately.`,
+            ].join("\n")
+          );
+          return {
+            kind: "block",
+            error: createHttpError(
+              403,
+              "This login was blocked for security. Contact support or reset your password.",
+              { code: "impossible_travel" }
+            ),
+          };
+        }
+      }
+    }
+    return { kind: "step_up", ctx };
+  }
+
+  return { kind: "proceed", ctx, device };
+}
+
+/**
+ * Step-up response for a genuinely new device: mint a login_otps row, email the
+ * code (sendOtp) and the trust-link alert (sendNotificationEmail), then 202 with
+ * the step_up_id — NO token, NO session.
+ */
+async function handleStepUp(
+  user: UserRow,
+  ctx: DeviceContext,
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const { stepUpId, code, expiresIn } = await issueLoginStepUp(user.id);
+  await sendOtp(user.email, code);
+
+  const rawToken = await issueLoginAlert(user.id, ctx.fp);
+  const alertLink = `${config.backend_public_base_url}/api/v1/auth/login/alert?token=${rawToken}&device=${encodeURIComponent(ctx.fp)}`;
+  const userAgent =
+    typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "";
+  const text = buildAlertEmailText({
+    userAgent,
+    geo: ctx.geo,
+    fp: ctx.fp,
+    alertLink,
+  });
+  await sendNotificationEmail(
+    user.email,
+    "New device signed in to your Aurex account",
+    text
+  );
+
+  res.status(202).json({
+    success: true,
+    login_step_up_required: true,
+    code: "login_step_up_required",
+    stepUpId,
+    step_up_id: stepUpId,
+    expires_in: expiresIn,
+    device_fingerprint: ctx.fp,
+    trust_link_sent: true,
+    sent_to: maskEmail(user.email),
+  });
 }
 
 const loginUser = async (req: Request, res: Response, next: NextFunction) => {
@@ -35,7 +245,7 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
 
     const query = `SELECT id, email, password_hash, first_name, last_name,
                    first_login_completed, voice_registered, voice_lock_enabled, is_admin,
-                   is_verified, better_auth_user_id
+                   is_verified, better_auth_user_id, forced_password_reset
                    FROM users WHERE email = $1 OR username = $1`;
 
     const result = await pool.query<UserRow>(query, [identifier]);
@@ -62,68 +272,75 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
       );
     }
 
-    // Lazy-pair legacy users the first time they log in (idempotent).
-    if (!user.better_auth_user_id) {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        const name =
-          user.first_name && user.last_name
-            ? `${user.first_name} ${user.last_name}`
-            : (user.username ?? user.email);
-        await pairBetterAuthUser(client, {
-          userId: user.id,
-          email: user.email,
-          passwordHash: user.password_hash,
-          name,
-        });
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
+    // Impossible-travel lockdown gate (section D). When set, NO device or
+    // spoofed header can bypass — support must clear the flag.
+    if (user.forced_password_reset) {
+      return next(
+        createHttpError(
+          403,
+          "Account locked for security review — contact support to reset your password.",
+          { code: "impossible_travel" }
+        )
+      );
     }
 
-    // Authenticate via better-auth (uses our bcrypt verify hook).
-    let data: { token?: string | null };
+    // Device/location memory gate. Total override allowed via
+    // LOGIN_DEVICE_MEMORY_ENABLED=0 (flat legacy login).
+    if (!config.login_device_memory_enabled) {
+      return mintSession(user, req, res, next);
+    }
+
+    const decision = await evaluateDevice(user, req);
+
+    if (decision.kind === "block") {
+      return next(decision.error);
+    }
+
+    if (decision.kind === "step_up") {
+      return handleStepUp(user, decision.ctx, req, res, next);
+    }
+
+    // Known trusted device → allow login, then refresh the device row and send
+    // the (non-blocking) new-location notification if the geo moved.
+    await mintSession(user, req, res, next);
+
+    // Post-session bookkeeping. The 200 is already flushed at this point, so a
+    // bookkeeping failure is logged and never re-enters next(err) (which would
+    // try to send a second response). A failed device refresh simply forces a
+    // re-verify on the next login — degraded, not broken.
     try {
-      data = await auth.api.signInEmail({
-        body: { email: user.email, password },
-      });
-    } catch (error) {
-      if (isLoginApiError(error)) {
-        return next(createHttpError(401, "Invalid email, username, or password"));
+      await upsertTrustedDevice(
+        user.id,
+        decision.ctx.fp,
+        decision.ctx.ip,
+        decision.ctx.geo
+      );
+
+      if (isNewLocation(decision.device, decision.ctx.geo)) {
+        const userAgent =
+          typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "";
+        const alertLink = `${config.backend_public_base_url}/api/v1/auth/login/alert?token=${await issueLoginAlert(
+          user.id,
+          decision.ctx.fp
+        )}&device=${encodeURIComponent(decision.ctx.fp)}`;
+        fireAndForgetNotification(
+          user.email,
+          "Sign-in from a new location on your Aurex account",
+          buildAlertEmailText({
+            userAgent,
+            geo: decision.ctx.geo,
+            fp: decision.ctx.fp,
+            alertLink,
+          })
+        );
       }
-      throw error;
+    } catch (bookkeepingError) {
+      console.error(
+        `[device-memory] device bookkeeping failed: ${
+          bookkeepingError instanceof Error ? bookkeepingError.message : String(bookkeepingError)
+        }`
+      );
     }
-
-    const token = data.token;
-    if (!token) {
-      return next(createHttpError(401, "Invalid email, username, or password"));
-    }
-
-    if (!user.first_login_completed) {
-      await pool.query("UPDATE users SET first_login_completed = TRUE WHERE id = $1", [user.id]);
-      user.first_login_completed = true;
-    }
-
-    res.status(200).json({
-      success: true,
-      token,
-      user: {
-        id: user.id,
-        username: user.username,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        email: user.email,
-        first_login_completed: user.first_login_completed,
-        voice_registered: user.voice_registered,
-        voice_lock_enabled: user.voice_lock_enabled,
-        is_admin: user.is_admin,
-      },
-    });
   } catch (error) {
     next(error);
   }

@@ -1,0 +1,128 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const mockQuery = vi.fn();
+const mockConnect = vi.fn();
+const { mockConfig } = vi.hoisted(() => ({
+  mockConfig: { alert_ttl_minutes: 30 },
+}));
+
+vi.mock("../../../../src/shared/db/pool", () => ({
+  pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
+}));
+vi.mock("../../../../src/shared/config/config", () => ({ config: mockConfig }));
+
+const GEO = { lat: 33.69, lon: 73.05, city: "Islamabad", country: "PK", asn: "45678" };
+
+const DEVICE_ROW = {
+  id: 5,
+  user_id: 1,
+  device_fingerprint: "fp-abc",
+  first_seen_at: new Date("2026-01-01"),
+  last_seen_at: new Date("2026-01-02"),
+  last_ip: "1.1.1.1",
+  last_asn: null,
+  last_city: "Islamabad",
+  last_country: "PK",
+  last_lat: 33.69,
+  last_lon: 73.05,
+  trust_status: "trusted",
+  is_current: true,
+};
+
+describe("shared/device/trustedDeviceService", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("findTrustedDevice returns the matching row or null", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [DEVICE_ROW] });
+    const { findTrustedDevice } = await import("../../../../src/shared/device/trustedDeviceService");
+    await expect(findTrustedDevice(1, "fp-abc")).resolves.toEqual(DEVICE_ROW);
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("FROM trusted_devices"),
+      [1, "fp-abc"]
+    );
+
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    await expect(findTrustedDevice(1, "fp-other")).resolves.toBeNull();
+  });
+
+  it("upsertTrustedDevice writes the INSERT ON CONFLICT with request ip/geo", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+    const { upsertTrustedDevice } = await import("../../../../src/shared/device/trustedDeviceService");
+    await upsertTrustedDevice(1, "fp-abc", "9.9.9.9", GEO);
+
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO trusted_devices"),
+      [1, "fp-abc", "9.9.9.9", "45678", "Islamabad", "PK", 33.69, 73.05]
+    );
+    const sql = mockQuery.mock.calls[0][0] as string;
+    expect(sql).toContain("ON CONFLICT (user_id, device_fingerprint)");
+    expect(sql).toContain("is_current = TRUE");
+  });
+
+  it("listDevices selects only privacy-safe fields (no raw IP/ASN)", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [DEVICE_ROW] });
+    const { listDevices } = await import("../../../../src/shared/device/trustedDeviceService");
+    await listDevices(1);
+    const sql = mockQuery.mock.calls[0][0] as string;
+    expect(sql).toContain("last_city");
+    expect(sql).toContain("trust_status");
+    expect(sql).toContain("is_current");
+    // raw identifying data must NOT be exposed to /devices
+    expect(sql).not.toContain("last_ip");
+    expect(sql).not.toContain("last_asn");
+  });
+
+  it("revokeDevice soft-revokes and reports ownership", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+    const { revokeDevice } = await import("../../../../src/shared/device/trustedDeviceService");
+    await expect(revokeDevice(1, 5)).resolves.toBe(true);
+
+    mockQuery.mockResolvedValueOnce({ rowCount: 0 });
+    await expect(revokeDevice(1, 999)).resolves.toBe(false);
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("trust_status = 'revoked'"),
+      [999, 1]
+    );
+  });
+
+  it("findTravelReference returns the most recent trusted coords peak", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ last_lat: 33.69, last_lon: 73.05, last_seen_at: new Date("2026-01-02") }],
+    });
+    const { findTravelReference } = await import("../../../../src/shared/device/trustedDeviceService");
+    const ref = await findTravelReference(1);
+    expect(ref).toEqual({
+      lastLat: 33.69,
+      lastLon: 73.05,
+      lastSeenAt: new Date("2026-01-02"),
+    });
+  });
+
+  it("issueLoginAlert stores the sha256 hash and returns the raw URL-safe token", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+    const { issueLoginAlert } = await import("../../../../src/shared/device/trustedDeviceService");
+    const raw = await issueLoginAlert(1, "fp-abc");
+    expect(raw).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(raw.length).toBeGreaterThanOrEqual(32);
+    const sql = mockQuery.mock.calls[0][0] as string;
+    const params = mockQuery.mock.calls[0][1] as unknown[];
+    expect(sql).toContain("INSERT INTO login_alert_tokens");
+    expect(params[1]).not.toBe(raw); // only the hash is persisted
+  });
+
+  it("getAlertToken / consumeAlertToken round-trip", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [DEVICE_ROW] });
+    const { getAlertToken, consumeAlertToken } = await import("../../../../src/shared/device/trustedDeviceService");
+    const row = await getAlertToken("raw-token");
+    expect(row?.user_id).toBe(1);
+
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+    await consumeAlertToken(7);
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("consumed_at = now()"),
+      [7]
+    );
+  });
+});

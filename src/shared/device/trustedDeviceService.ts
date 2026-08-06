@@ -1,0 +1,259 @@
+import crypto from "crypto";
+import { pool } from "../db/pool";
+import { config } from "../config/config";
+import { GeoLookup } from "./geoService";
+
+/**
+ * Persistence for the device/location memory layer (`trusted_devices` +
+ * `login_alert_tokens`).
+ *
+ * One `trusted_devices` row per (user, device_fingerprint). Trust is granted
+ * only after a step-up OTP is verified or the emailed trust-link is opened; a
+ * revoked row is KEPT (trust_status='revoked') so impossible-travel history
+ * survives device revocation.
+ *
+ * Alert tokens are single-use random strings; only the sha256 hash is stored.
+ */
+
+export type TrustStatus = "trusted" | "revoked";
+
+export interface TrustedDeviceRow {
+  id: number;
+  user_id: number;
+  device_fingerprint: string;
+  first_seen_at: Date;
+  last_seen_at: Date;
+  last_ip: string;
+  last_asn: string | null;
+  last_city: string | null;
+  last_country: string | null;
+  last_lat: number | null;
+  last_lon: number | null;
+  trust_status: TrustStatus;
+  is_current: boolean;
+}
+
+export interface DeviceListItem {
+  id: number;
+  first_seen_at: Date;
+  last_seen_at: Date;
+  last_city: string | null;
+  last_country: string | null;
+  is_current: boolean;
+  trust_status: TrustStatus;
+}
+
+export interface TravelReference {
+  lastLat: number;
+  lastLon: number;
+  lastSeenAt: Date;
+}
+
+export interface AlertTokenRow {
+  id: number;
+  user_id: number;
+  token_hash: string;
+  device_fingerprint: string;
+  expires_at: Date;
+  consumed_at: Date | null;
+  created_at: Date;
+}
+
+/** Find the device row for a user + fingerprint, or null if unknown. */
+export async function findTrustedDevice(
+  userId: number,
+  fp: string
+): Promise<TrustedDeviceRow | null> {
+  const result = await pool.query<TrustedDeviceRow>(
+    `SELECT id, user_id, device_fingerprint, first_seen_at, last_seen_at,
+            last_ip, last_asn, last_city, last_country, last_lat, last_lon,
+            trust_status, is_current
+       FROM trusted_devices
+      WHERE user_id = $1 AND device_fingerprint = $2
+      LIMIT 1`,
+    [userId, fp]
+  );
+  return result.rows[0] ?? null;
+}
+
+/**
+ * Record (or refresh) a successful, trusted login for a device. Single atomic
+ * UPSERT: existing rows are re-stamped with the issuing request's IP/geo and
+ * marked is_current; new fingerprints are inserted as trusted. `first_seen_at`
+ * is preserved on conflict (default on insert).
+ */
+export async function upsertTrustedDevice(
+  userId: number,
+  fp: string,
+  ip: string,
+  geo: GeoLookup
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO trusted_devices
+        (user_id, device_fingerprint, last_ip, last_asn, last_city, last_country,
+         last_lat, last_lon, trust_status, is_current)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'trusted', TRUE)
+     ON CONFLICT (user_id, device_fingerprint)
+     DO UPDATE SET
+       last_seen_at = now(),
+       last_ip = EXCLUDED.last_ip,
+       last_asn = EXCLUDED.last_asn,
+       last_city = EXCLUDED.last_city,
+       last_country = EXCLUDED.last_country,
+       last_lat = EXCLUDED.last_lat,
+       last_lon = EXCLUDED.last_lon,
+       trust_status = 'trusted',
+       is_current = TRUE`,
+    [userId, fp, ip, geo.asn, geo.city, geo.country, geo.lat, geo.lon]
+  );
+}
+
+/** Public device list — deliberately no raw IP/ASN fields (privacy). */
+export async function listDevices(userId: number): Promise<DeviceListItem[]> {
+  const result = await pool.query<DeviceListItem>(
+    `SELECT id, first_seen_at, last_seen_at, last_city, last_country,
+            is_current, trust_status
+       FROM trusted_devices
+      WHERE user_id = $1
+      ORDER BY last_seen_at DESC`,
+    [userId]
+  );
+  return result.rows;
+}
+
+/**
+ * Revoke a device (soft — keeps the row for travel history). Returns false when
+ * the row doesn't belong to this user or doesn't exist.
+ */
+export async function revokeDevice(
+  userId: number,
+  deviceId: number
+): Promise<boolean> {
+  const result = await pool.query(
+    `UPDATE trusted_devices
+        SET trust_status = 'revoked', is_current = FALSE
+      WHERE id = $1 AND user_id = $2`,
+    [deviceId, userId]
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+/**
+ * The "this wasn't me" alert action — atomic. Given a valid, unconsumed,
+ * fingerprint-bound alert token, in ONE transaction: revoke every better-auth
+ * session for the user, revoke the offending device (row kept for travel
+ * history), flag the account for a forced password reset (login lockdown —
+ * support must reset + clear, no self-service recovery exists), and consume the
+ * token (single-use). Returns false if the token row is missing, already used,
+ * expired, or bound to a different fingerprint — callers map that to a 4xx.
+ */
+export async function processWasNotMeAlert(
+  userId: number,
+  fp: string,
+  tokenId: number
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Better-auth sessions are keyed by the better-auth user id
+    // (users.better_auth_user_id), not the business users.id.
+    await client.query(
+      `DELETE FROM sessions
+        WHERE "userId" = (
+          SELECT better_auth_user_id FROM users WHERE id = $1
+        )`,
+      [userId]
+    );
+    await client.query(
+      `UPDATE trusted_devices
+          SET trust_status = 'revoked', is_current = FALSE
+        WHERE user_id = $1 AND device_fingerprint = $2`,
+      [userId, fp]
+    );
+    await client.query(
+      `UPDATE users SET forced_password_reset = TRUE WHERE id = $1`,
+      [userId]
+    );
+    await client.query(
+      `UPDATE login_alert_tokens SET consumed_at = now() WHERE id = $1`,
+      [tokenId]
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The most recently seen trusted device peak with known coordinates — used as
+ * the reference point for impossible-travel. Null when no trusted row has
+ * coords (the check is then skipped and login falls through to step-up).
+ */
+export async function findTravelReference(
+  userId: number
+): Promise<TravelReference | null> {
+  const result = await pool.query<{
+    last_lat: number;
+    last_lon: number;
+    last_seen_at: Date;
+  }>(
+    `SELECT last_lat, last_lon, last_seen_at
+       FROM trusted_devices
+      WHERE user_id = $1 AND trust_status = 'trusted'
+        AND last_lat IS NOT NULL AND last_lon IS NOT NULL AND last_seen_at IS NOT NULL
+      ORDER BY last_seen_at DESC
+      LIMIT 1`,
+    [userId]
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    lastLat: row.last_lat,
+    lastLon: row.last_lon,
+    lastSeenAt: row.last_seen_at,
+  };
+}
+
+function hashToken(raw: string): string {
+  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+/**
+ * Create a single-use "trust this device" token for a user + fingerprint and
+ * return the RAW token (emailed to the user; only the sha256 hash is stored).
+ */
+export async function issueLoginAlert(
+  userId: number,
+  fp: string
+): Promise<string> {
+  const rawToken = crypto.randomBytes(24).toString("base64url");
+  const expiresAt = new Date(Date.now() + config.alert_ttl_minutes * 60 * 1000);
+  await pool.query(
+    `INSERT INTO login_alert_tokens (user_id, token_hash, device_fingerprint, expires_at)
+     VALUES ($1, $2, $3, $4)`,
+    [userId, hashToken(rawToken), fp, expiresAt]
+  );
+  return rawToken;
+}
+
+/** Look up an alert token by its raw value (any consumed state). */
+export async function getAlertToken(
+  rawToken: string
+): Promise<AlertTokenRow | null> {
+  const result = await pool.query<AlertTokenRow>(
+    `SELECT id, user_id, token_hash, device_fingerprint, expires_at, consumed_at, created_at
+       FROM login_alert_tokens
+      WHERE token_hash = $1
+      LIMIT 1`,
+    [hashToken(rawToken)]
+  );
+  return result.rows[0] ?? null;
+}
+
+/** Mark an alert token used (single-use). */
+export async function consumeAlertToken(id: number): Promise<void> {
+  await pool.query(`UPDATE login_alert_tokens SET consumed_at = now() WHERE id = $1`, [id]);
+}

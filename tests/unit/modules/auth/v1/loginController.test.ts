@@ -8,6 +8,17 @@ const mockQuery = vi.fn();
 const mockConnect = vi.fn();
 const mockSignInEmail = vi.fn();
 const mockPair = vi.fn();
+const mockSendOtp = vi.fn();
+const mockSendNotificationEmail = vi.fn();
+const mockIssueLoginStepUp = vi.fn();
+const mockFindTrustedDevice = vi.fn();
+const mockUpsertTrustedDevice = vi.fn();
+const mockFindTravelReference = vi.fn();
+const mockIssueLoginAlert = vi.fn();
+const mockComputeFingerprint = vi.fn();
+const mockClientIp = vi.fn();
+const mockLookupGeo = vi.fn();
+const mockIsImpossibleTravel = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -23,6 +34,48 @@ vi.mock("../../../../../src/shared/auth/betterAuth", () => ({
 vi.mock("../../../../../src/shared/auth/pairBetterAuthUser", () => ({
   pairBetterAuthUser: mockPair,
 }));
+vi.mock("../../../../../src/shared/config/config", () => ({
+  config: {
+    trust_proxy: false,
+    login_device_memory_enabled: true,
+    backend_public_base_url: "http://localhost:9000",
+  },
+}));
+vi.mock("../../../../../src/shared/config/emailService", () => ({
+  sendOtp: mockSendOtp,
+  sendNotificationEmail: mockSendNotificationEmail,
+}));
+vi.mock("../../../../../src/shared/config/loginOtpService", () => ({
+  issueLoginStepUp: mockIssueLoginStepUp,
+  verifyLoginStepUp: vi.fn(),
+  resendLoginStepUp: vi.fn(),
+}));
+vi.mock("../../../../../src/shared/device/trustedDeviceService", () => ({
+  findTrustedDevice: mockFindTrustedDevice,
+  upsertTrustedDevice: mockUpsertTrustedDevice,
+  findTravelReference: mockFindTravelReference,
+  issueLoginAlert: mockIssueLoginAlert,
+  listDevices: vi.fn(),
+  revokeDevice: vi.fn(),
+  getAlertToken: vi.fn(),
+  consumeAlertToken: vi.fn(),
+}));
+vi.mock("../../../../../src/shared/device/deviceFingerprint", () => ({
+  computeDeviceFingerprint: mockComputeFingerprint,
+  FINGERPRINT_HEADER_KEYS: [],
+  NO_SIGNAL_FINGERPRINT: "no-signal",
+}));
+vi.mock("../../../../../src/shared/device/requestIp", () => ({
+  clientIp: mockClientIp,
+}));
+vi.mock("../../../../../src/shared/device/geoService", () => ({
+  lookupGeo: mockLookupGeo,
+  geoEnabled: vi.fn(),
+}));
+vi.mock("../../../../../src/shared/device/impossibleTravel", () => ({
+  isImpossibleTravel: mockIsImpossibleTravel,
+  haversineKm: vi.fn(),
+}));
 
 function pairedUser(overrides: Record<string, unknown> = {}): any {
   const user = createSampleUser(overrides as any);
@@ -30,6 +83,24 @@ function pairedUser(overrides: Record<string, unknown> = {}): any {
   (user as any).better_auth_user_id = "paired-id";
   return user;
 }
+
+const TRUSTED_DEVICE = {
+  id: 5,
+  user_id: 1,
+  device_fingerprint: "fp-abc",
+  first_seen_at: new Date("2026-01-01"),
+  last_seen_at: new Date("2026-01-02"),
+  last_ip: "1.1.1.1",
+  last_asn: null,
+  last_city: "Islamabad",
+  last_country: "PK",
+  last_lat: 33.69,
+  last_lon: 73.05,
+  trust_status: "trusted",
+  is_current: true,
+};
+
+const UNKNOWN_GEO = { lat: null, lon: null, city: null, country: null, asn: null };
 
 describe("modules/auth/v1/loginController", () => {
   let mockReq: any;
@@ -41,15 +112,35 @@ describe("modules/auth/v1/loginController", () => {
     mockRes = createMockRes();
     mockNext = createMockNext();
     vi.clearAllMocks();
+
+    // Device-layer defaults so the "known trusted device" happy path proceeds to
+    // mintSession by default; individual tests override per scenario.
+    mockComputeFingerprint.mockReturnValue("fp-abc");
+    mockClientIp.mockReturnValue("127.0.0.1");
+    mockLookupGeo.mockResolvedValue(UNKNOWN_GEO);
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
+    mockUpsertTrustedDevice.mockResolvedValue(undefined);
+    mockFindTravelReference.mockResolvedValue(null);
+    mockIssueLoginStepUp.mockResolvedValue({
+      stepUpId: "11111111-2222-3333-4444-555555555555",
+      code: "123456",
+      expiresIn: 600,
+    });
+    mockIssueLoginAlert.mockResolvedValue("raw-alert-token");
+    mockSendOtp.mockResolvedValue(undefined);
+    mockSendNotificationEmail.mockResolvedValue(undefined);
+    mockSignInEmail.mockResolvedValue({ token: "better-auth-token", user: {} });
   });
+
+  const importController = async () =>
+    (await import("../../../../../src/modules/auth/v1/loginController")).loginUser;
 
   it("returns 200 with token and user data for valid credentials", async () => {
     const sampleUser = pairedUser({ first_login_completed: true });
     mockQuery.mockResolvedValueOnce({ rows: [sampleUser] });
     mockCompare.mockResolvedValueOnce(true);
-    mockSignInEmail.mockResolvedValueOnce({ token: "better-auth-token", user: {} });
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockRes.status).toHaveBeenCalledWith(200);
@@ -60,12 +151,13 @@ describe("modules/auth/v1/loginController", () => {
         user: expect.objectContaining({ id: sampleUser.id, email: sampleUser.email }),
       })
     );
+    expect(mockSignInEmail).toHaveBeenCalled();
   });
 
   it("calls next(401) for non-existent user", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [] });
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockNext).toHaveBeenCalled();
@@ -77,7 +169,7 @@ describe("modules/auth/v1/loginController", () => {
     mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
     mockCompare.mockResolvedValueOnce(false);
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockNext).toHaveBeenCalled();
@@ -91,9 +183,8 @@ describe("modules/auth/v1/loginController", () => {
       .mockResolvedValueOnce({ rows: [user] })
       .mockResolvedValueOnce({ rows: [] });
     mockCompare.mockResolvedValueOnce(true);
-    mockSignInEmail.mockResolvedValueOnce({ token: "t", user: {} });
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockQuery).toHaveBeenCalledWith(
@@ -111,9 +202,8 @@ describe("modules/auth/v1/loginController", () => {
       query: vi.fn().mockResolvedValue({}),
       release: vi.fn(),
     });
-    mockSignInEmail.mockResolvedValueOnce({ token: "better-auth-token", user: {} });
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockConnect).toHaveBeenCalled();
@@ -131,7 +221,7 @@ describe("modules/auth/v1/loginController", () => {
     (authError as any).statusCode = 401;
     mockSignInEmail.mockRejectedValueOnce(authError);
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
@@ -142,9 +232,8 @@ describe("modules/auth/v1/loginController", () => {
   it("queries by email OR username", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
     mockCompare.mockResolvedValueOnce(true);
-    mockSignInEmail.mockResolvedValueOnce({ token: "t", user: {} });
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockQuery).toHaveBeenCalledWith(
@@ -157,9 +246,124 @@ describe("modules/auth/v1/loginController", () => {
     const dbError = new Error("DB error");
     mockQuery.mockRejectedValueOnce(dbError);
 
-    const { loginUser } = await import("../../../../../src/modules/auth/v1/loginController");
+    const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockNext).toHaveBeenCalledWith(dbError);
+  });
+
+  // ── device/location memory decision tree ─────────────────────────────────
+
+  it("new device (no trusted row) + unknown geo → 202 step-up, NO session minted", async () => {
+    const user = pairedUser({ first_login_completed: true });
+    mockQuery.mockResolvedValueOnce({ rows: [user] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(null);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(202);
+    expect(mockRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        login_step_up_required: true,
+        stepUpId: "11111111-2222-3333-4444-555555555555",
+      })
+    );
+    // critical: no session
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+    // step-up OTP + alert email both fired
+    expect(mockIssueLoginStepUp).toHaveBeenCalledWith(user.id);
+    expect(mockSendOtp).toHaveBeenCalledWith(user.email, "123456");
+    expect(mockSendNotificationEmail).toHaveBeenCalled();
+    expect(mockIssueLoginAlert).toHaveBeenCalled();
+  });
+
+  it("known trusted device → signInEmail called (trusted silent pass)", async () => {
+    const user = pairedUser({ first_login_completed: true });
+    mockQuery.mockResolvedValueOnce({ rows: [user] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockSignInEmail).toHaveBeenCalled();
+    expect(mockUpsertTrustedDevice).toHaveBeenCalled();
+    expect(mockIssueLoginStepUp).not.toHaveBeenCalled();
+    expect(mockRes.status).toHaveBeenCalledWith(200);
+  });
+
+  it("revoked device → next(403) device_revoked, NO session", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue({ ...TRUSTED_DEVICE, trust_status: "revoked" });
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("device_revoked");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  it("forced_password_reset user → next(403) impossible_travel, NO session", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser({ forced_password_reset: true })] });
+    mockCompare.mockResolvedValueOnce(true);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("impossible_travel");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  it("impossible travel → writes forced_password_reset flag, 403, NO session", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [pairedUser()] }) // user SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }); // forced flag UPDATE
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(null);
+    mockLookupGeo.mockResolvedValue({ lat: 40.7, lon: -74.0, city: "New York", country: "US", asn: null });
+    mockFindTravelReference.mockResolvedValue({
+      lastLat: 33.69,
+      lastLon: 73.05,
+      lastSeenAt: new Date(Date.now() - 60_000),
+    });
+    mockIsImpossibleTravel.mockReturnValue(true);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    // the account is locked in the same step
+    expect(mockQuery).toHaveBeenCalledWith(
+      "UPDATE users SET forced_password_reset = TRUE WHERE id = $1",
+      [1]
+    );
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("impossible_travel");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+    expect(mockIssueLoginStepUp).not.toHaveBeenCalled();
+  });
+
+  it("trusted device + new location → still 200 + async notification email", async () => {
+    const user = pairedUser({ first_login_completed: true });
+    mockQuery.mockResolvedValueOnce({ rows: [user] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE); // last_country PK
+    mockLookupGeo.mockResolvedValue({ lat: 52.52, lon: 13.4, city: "Berlin", country: "DE", asn: null });
+    mockIssueLoginAlert.mockResolvedValue("raw-alert-token");
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockSignInEmail).toHaveBeenCalled();
+    expect(mockRes.status).toHaveBeenCalledWith(200);
+    expect(mockSendNotificationEmail).toHaveBeenCalled();
   });
 });

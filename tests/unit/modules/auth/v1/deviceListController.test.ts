@@ -1,0 +1,193 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createMockReq, createMockRes, createMockNext } from "../../../../fixtures/mock-express";
+
+const mockQuery = vi.fn();
+const mockConnect = vi.fn();
+const mockClientIp = vi.fn();
+const mockLookupGeo = vi.fn();
+
+vi.mock("../../../../../src/shared/db/pool", () => ({
+  pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
+}));
+vi.mock("../../../../../src/shared/config/config", () => ({
+  config: { trust_proxy: false },
+}));
+vi.mock("../../../../../src/shared/device/requestIp", () => ({
+  clientIp: mockClientIp,
+}));
+vi.mock("../../../../../src/shared/device/geoService", () => ({
+  lookupGeo: mockLookupGeo,
+}));
+
+const ALERT_ROW = {
+  id: 1,
+  user_id: 1,
+  token_hash: "abc",
+  device_fingerprint: "fp-abc",
+  expires_at: new Date(Date.now() + 600_000),
+  consumed_at: null,
+  created_at: new Date(),
+};
+
+const TRUSTED_DEVICE = {
+  id: 5,
+  user_id: 1,
+  device_fingerprint: "fp-abc",
+  first_seen_at: new Date(),
+  last_seen_at: new Date(),
+  last_ip: "1.1.1.1",
+  last_asn: null,
+  last_city: "Islamabad",
+  last_country: "PK",
+  last_lat: 33.69,
+  last_lon: 73.05,
+  trust_status: "trusted",
+  is_current: true,
+};
+
+describe("modules/auth/v1/deviceListController", () => {
+  let mockNext: any;
+
+  beforeEach(() => {
+    mockNext = createMockNext();
+    vi.clearAllMocks();
+    mockClientIp.mockReturnValue("127.0.0.1");
+    mockLookupGeo.mockResolvedValue({ lat: null, lon: null, city: null, country: null, asn: null });
+  });
+
+  it("listDevicesController returns the privacy-safe device list", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [TRUSTED_DEVICE] });
+    const mres = createMockRes();
+    const { listDevicesController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await listDevicesController(createMockReq({ userId: 1 }), mres, mockNext);
+    expect(mres.json).toHaveBeenCalledWith({ success: true, devices: [TRUSTED_DEVICE] });
+  });
+
+  it("deleteDeviceController revokes and returns 200", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+    const mres = createMockRes();
+    const { deleteDeviceController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await deleteDeviceController(createMockReq({ userId: 1, params: { id: "5" } }), mres, mockNext);
+    expect(mres.json).toHaveBeenCalledWith({ success: true });
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("trust_status = 'revoked'"),
+      [5, 1]
+    );
+  });
+
+  it("deleteDeviceController → 404 device_not_found for someone else's device", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 0 });
+    const mres = createMockRes();
+    const { deleteDeviceController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await deleteDeviceController(createMockReq({ userId: 1, params: { id: "999" } }), mres, mockNext);
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(404);
+    expect(error.code).toBe("device_not_found");
+  });
+
+  it("alertWasNotMe revokes all sessions, revokes the device, locks the account, and consumes the token", async () => {
+    const txQuery = vi.fn().mockResolvedValue({ rowCount: 1 });
+    mockConnect.mockResolvedValue({ query: txQuery, release: vi.fn() });
+    mockQuery.mockResolvedValueOnce({ rows: [ALERT_ROW] }); // getAlertToken
+    const mres = createMockRes();
+    const { alertWasNotMeController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await alertWasNotMeController(
+      createMockReq({ userId: 1, query: { token: "raw", device: "fp-abc" } }),
+      mres,
+      mockNext
+    );
+    // One atomic transaction: BEGIN, DELETE all sessions, revoke device,
+    // set forced_password_reset, consume token, COMMIT.
+    expect(txQuery).toHaveBeenCalledWith("BEGIN");
+    expect(txQuery).toHaveBeenCalledWith(
+      expect.stringContaining("DELETE FROM sessions"),
+      [1]
+    );
+    expect(txQuery).toHaveBeenCalledWith(
+      expect.stringContaining("forced_password_reset = TRUE"),
+      [1]
+    );
+    expect(txQuery).toHaveBeenCalledWith(
+      expect.stringContaining("login_alert_tokens SET consumed_at"),
+      [1]
+    );
+    expect(txQuery).toHaveBeenCalledWith("COMMIT");
+    expect(mres.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true, account_secured: true })
+    );
+  });
+
+  it("alertWasNotMe → 404 alert_token_invalid for an unknown token", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    const mres = createMockRes();
+    const { alertWasNotMeController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await alertWasNotMeController(
+      createMockReq({ userId: 1, query: { token: "unknown", device: "fp-abc" } }),
+      mres,
+      mockNext
+    );
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(404);
+    expect(error.code).toBe("alert_token_invalid");
+  });
+
+  it("alertWasNotMe → 400 alert_token_expired for an expired token", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ ...ALERT_ROW, expires_at: new Date(Date.now() - 10_000) }] });
+    const mres = createMockRes();
+    const { alertWasNotMeController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await alertWasNotMeController(
+      createMockReq({ userId: 1, query: { token: "expired", device: "fp-abc" } }),
+      mres,
+      mockNext
+    );
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.code).toBe("alert_token_expired");
+  });
+
+  it("alertWasNotMe → 400 alert_token_invalid on device mismatch", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [ALERT_ROW] });
+    const mres = createMockRes();
+    const { alertWasNotMeController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await alertWasNotMeController(
+      createMockReq({ userId: 1, query: { token: "raw", device: "fp-other" } }),
+      mres,
+      mockNext
+    );
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.code).toBe("alert_token_invalid");
+  });
+
+  it("alertWasNotMe → 409 alert_token_used for a consumed token (never idempotent)", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ ...ALERT_ROW, consumed_at: new Date() }] });
+    const mres = createMockRes();
+    const { alertWasNotMeController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await alertWasNotMeController(
+      createMockReq({ userId: 1, query: { token: "raw", device: "fp-abc" } }),
+      mres,
+      mockNext
+    );
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(409);
+    expect(error.code).toBe("alert_token_used");
+    // No transaction attempted for an already-consumed token.
+    expect(mockConnect).not.toHaveBeenCalled();
+  });
+});

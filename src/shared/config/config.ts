@@ -63,6 +63,36 @@ const _config = {
   twilio_account_sid: process.env.TWILIO_ACCOUNT_SID,
   twilio_auth_token: process.env.TWILIO_AUTH_TOKEN,
   twilio_from_number: process.env.TWILIO_FROM_NUMBER,
+
+  // ── Device / location memory (Phase: login device memory + step-up) ─────────
+  // When "1" we trust the first entry of the X-Forwarded-For header as the
+  // client IP (safe only behind a reverse proxy that overwrites the header).
+  // When unset/anything-else we use req.socket.remoteAddress and NEVER honour
+  // client-supplied XFF. This mirrors the "never trust XFF without the flag"
+  // rule.
+  trust_proxy: process.env.TRUST_PROXY === "1",
+  // Path to the self-hosted MaxMind GeoLite2-City.mmdb (required for geo), and
+  // optionally the GeoLite2-ASN.mmdb. Both loaded lazily; if either is missing
+  // the geo layer degrades to "location unknown" instead of failing logins.
+  geoip_mmdb_path: process.env.GEOIP_MMDB_PATH,
+  geoip_asn_mmdb_path: process.env.GEOIP_ASN_MMDB_PATH,
+  // Total override for the whole device-memory layer. Set "0" to fall back to a
+  // flat login with no new-device step-up / trusted-device tracking.
+  login_device_memory_enabled: process.env.LOGIN_DEVICE_MEMORY_ENABLED !== "0",
+  // TTL for the step-up login OTP. Defaults to the shared OTP TTL (10m).
+  step_up_ttl_minutes: parseInt(
+    process.env.LOGIN_STEP_UP_TTL_MINUTES || process.env.OTP_TTL_MINUTES || "10",
+    10
+  ),
+  // Impossible-travel thresholds. Only triggered when BOTH are exceeded:
+  // faster than the fastest commercial jet (~1000 km/h; 1100 default) AND
+  // farther than the GPS/roaming false-positive floor (250 km default).
+  impossible_travel_speed_kmh: parseInt(process.env.IMPOSSIBLE_TRAVEL_SPEED_KMH || "1100", 10),
+  impossible_travel_distance_km: parseInt(process.env.IMPOSSIBLE_TRAVEL_DISTANCE_KM || "250", 10),
+  // TTL for the "trust this device" login-alert tokens (single-use).
+  alert_ttl_minutes: parseInt(process.env.ALERT_TOKEN_TTL_MINUTES || "30", 10),
+  // Public base URL used to build the device-trust link inside alert emails.
+  backend_public_base_url: process.env.BACKEND_PUBLIC_BASE_URL || "http://localhost:9000",
 };
 
 export const config = Object.freeze(_config);
