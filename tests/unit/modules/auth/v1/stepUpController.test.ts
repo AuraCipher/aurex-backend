@@ -73,6 +73,9 @@ function stepUpRow(overrides: Record<string, unknown> = {}) {
     expires_at: new Date(Date.now() + 600_000),
     consumed_at: null,
     created_at: new Date(Date.now() - 120_000),
+    // Bound to no device by default so the mismatch guard never fires; the
+    // presented fp in these tests ("fp-abc") therefore passes.
+    device_fingerprint: null,
     ...overrides,
   };
 }

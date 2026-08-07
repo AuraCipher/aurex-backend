@@ -23,12 +23,20 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
   try {
     const { stepUpId, code, identifier, password } = req.body;
 
+    // Compute the device fingerprint ONCE, up front (M2): verifyLoginStepUp
+    // compares it against the fingerprint of the device that ISSUED the code
+    // (rejecting a mismatch with step_up_device_mismatch), and on success the
+    // SAME value — not a freshly recomputed guess — becomes the trusted_devices
+    // fingerprint. An attacker holding a valid code can no longer submit
+    // arbitrary headers to mint a trusted row for a fingerprint of their choice.
+    const fp = computeDeviceFingerprint(req.headers);
+
     // 1. Verify + consume the step-up OTP (single-use). The OTP row is minted
     //    for a SPECIFIC account — its user_id is returned and MUST match the
     //    account being logged in. Otherwise an attacker who owns a step-up on
     //    their own account could use it to log in as the victim (the emailed
     //    code was never sent to the victim's inbox).
-    const otpUserId = await verifyLoginStepUp(stepUpId, code);
+    const otpUserId = await verifyLoginStepUp(stepUpId, code, fp);
 
     // 2. Re-select and re-verify the credentials on THIS request (never trust
     //    the login request's earlier verification — this is a new request).
@@ -72,8 +80,8 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
     }
 
     // 3. Record the device as trusted (this is the moment the unproven
-    //    fingerprint earns trust) with the current IP/geo.
-    const fp = computeDeviceFingerprint(req.headers);
+    //    fingerprint earns trust) with the current IP/geo. The fp is the one
+    //    already verified against the issuance value above — NOT a fresh guess.
     const ip = clientIp(req);
     const geo = await lookupGeo(ip);
     await upsertTrustedDevice(user.id, fp, ip, geo);

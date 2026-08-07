@@ -39,6 +39,7 @@ import * as migration030 from './migrations/030_registration_security';
 import * as migration031 from './migrations/031_registration_sessions';
 import * as migration032 from './migrations/032_phone_unique_for_verified';
 import * as migration033 from './migrations/033_device_memory_security';
+import * as migration034 from './migrations/034_device_fp';
 import * as mergedSchema from './migrations/B_migration/migrations_001_to_025';
 
 // Define the name for the merged migration to match the production logic
@@ -63,6 +64,7 @@ const migrations = isProduction
       migration031,
       migration032,
       migration033,
+      migration034,
     ]
   : [
       // Dev/existing install: all individual files then 026+
@@ -99,6 +101,7 @@ const migrations = isProduction
       migration031,
       migration032,
       migration033,
+      migration034,
     ];
 
 async function runMigrations() {

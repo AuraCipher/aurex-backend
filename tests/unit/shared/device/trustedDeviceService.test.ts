@@ -67,6 +67,30 @@ describe("shared/device/trustedDeviceService", () => {
     expect(sql).toContain("is_current = TRUE");
   });
 
+  it("upsert with a DEGRADED all-null GeoIP lookup does NOT overwrite stored geo history (Part B)", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rowCount: 1 }) // demote peers
+      .mockResolvedValueOnce({ rowCount: 1 }); // UPSERT
+    const GEO_NULL = { lat: null, lon: null, city: null, country: null, asn: null };
+    const { upsertTrustedDevice } = await import("../../../../src/shared/device/trustedDeviceService");
+    await upsertTrustedDevice(1, "fp-abc", "9.9.9.9", GEO_NULL);
+
+    const sql = mockQuery.mock.calls[1][0] as string;
+    // Stored (previously-good) geo is preserved when the new lookup is null.
+    expect(sql).toContain("COALESCE(EXCLUDED.last_city, trusted_devices.last_city)");
+    expect(sql).toContain("COALESCE(EXCLUDED.last_country, trusted_devices.last_country)");
+    expect(sql).toContain("COALESCE(EXCLUDED.last_asn, trusted_devices.last_asn)");
+    expect(sql).toContain("COALESCE(EXCLUDED.last_lat, trusted_devices.last_lat)");
+    expect(sql).toContain("COALESCE(EXCLUDED.last_lon, trusted_devices.last_lon)");
+    // last_ip is NOT geo — it always updates even when the lookup degrades.
+    expect(sql).toContain("last_ip = EXCLUDED.last_ip");
+    // The null lookup still reaches the DB verbatim (fresh rows may store nulls).
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("INSERT INTO trusted_devices"),
+      [1, "fp-abc", "9.9.9.9", null, null, null, null, null]
+    );
+  });
+
   it("listDevices selects only privacy-safe fields (no raw IP/ASN)", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [DEVICE_ROW] });
     const { listDevices } = await import("../../../../src/shared/device/trustedDeviceService");

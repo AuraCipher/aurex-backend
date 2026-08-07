@@ -41,6 +41,9 @@ function otpRow(overrides: Record<string, unknown> = {}) {
     // Outside the 60s resend cooldown by default so resend/re-issue flows pass.
     created_at: new Date(Date.now() - 120_000),
     email: "test@example.com",
+    // NULL means "not bound to a device" (legacy / unbounded rows) so it never
+    // triggers the Part A-1 mismatch guard by default.
+    device_fingerprint: null,
     ...overrides,
   };
 }
@@ -59,7 +62,7 @@ describe("shared/config/loginOtpService", () => {
     const { issueLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    const issued = await issueLoginStepUp(1);
+    const issued = await issueLoginStepUp(1, "fp-issuance");
 
     expect(issued.code).toBe("123456");
     expect(issued.expiresIn).toBe(600);
@@ -79,7 +82,7 @@ describe("shared/config/loginOtpService", () => {
     const { issueLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    await expect(issueLoginStepUp(1)).rejects.toMatchObject({
+    await expect(issueLoginStepUp(1, "fp-issuance")).rejects.toMatchObject({
       statusCode: 429,
       code: "otp_resend_cooldown",
     });
@@ -94,7 +97,7 @@ describe("shared/config/loginOtpService", () => {
       "../../../../src/shared/config/loginOtpService"
     );
     // F1 regression: the verified OTP reports which BEATED account it belongs to.
-    const ownerId = await verifyLoginStepUp(STEP_UP_ID, "123456");
+    const ownerId = await verifyLoginStepUp(STEP_UP_ID, "123456", "fp-presented");
     expect(ownerId).toBe(1);
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("consumed_at = now()"),
@@ -110,7 +113,7 @@ describe("shared/config/loginOtpService", () => {
     const { verifyLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    await expect(verifyLoginStepUp(STEP_UP_ID, "123456")).rejects.toMatchObject({
+    await expect(verifyLoginStepUp(STEP_UP_ID, "123456", "fp-presented")).rejects.toMatchObject({
       statusCode: 404,
       code: "step_up_not_found",
     });
@@ -125,7 +128,7 @@ describe("shared/config/loginOtpService", () => {
     const { verifyLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    await expect(verifyLoginStepUp(STEP_UP_ID, "123456")).rejects.toMatchObject({
+    await expect(verifyLoginStepUp(STEP_UP_ID, "123456", "fp-presented")).rejects.toMatchObject({
       statusCode: 429,
       code: "step_up_exhausted",
     });
@@ -143,7 +146,7 @@ describe("shared/config/loginOtpService", () => {
     const { verifyLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    await expect(verifyLoginStepUp(STEP_UP_ID, "123456")).rejects.toMatchObject({
+    await expect(verifyLoginStepUp(STEP_UP_ID, "123456", "fp-presented")).rejects.toMatchObject({
       statusCode: 400,
       code: "otp_expired",
     });
@@ -157,13 +160,52 @@ describe("shared/config/loginOtpService", () => {
     const { verifyLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
-    await expect(verifyLoginStepUp(STEP_UP_ID, "999999")).rejects.toMatchObject({
+    await expect(verifyLoginStepUp(STEP_UP_ID, "999999", "fp-presented")).rejects.toMatchObject({
       statusCode: 400,
       code: "otp_invalid",
     });
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("UPDATE login_otps SET attempts"),
       [1, otpRow().id]
+    );
+  });
+
+  it("rejects a code presented from a DIFFERENT device (step_up_device_mismatch) WITHOUT consuming or spending an attempt", async () => {
+    // The code was minted for fingerprint "issuanceA"; the verify request
+    // presents "wrongFp". Migration 034 binds the OTP to the issuance device, so
+    // this must reject BEFORE any attempts-budget or consume logic runs.
+    mockQuery.mockResolvedValueOnce({ rows: [otpRow({ device_fingerprint: "issuanceA" })] }); // SELECT
+
+    const { verifyLoginStepUp } = await import(
+      "../../../../src/shared/config/loginOtpService"
+    );
+    await expect(
+      verifyLoginStepUp(STEP_UP_ID, "123456", "wrongFp")
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: "step_up_device_mismatch",
+    });
+    // Only the SELECT ran — NO attempts UPDATE, NO consume UPDATE. The row stays
+    // fully intact so the legitimate (issuance) device can still verify it.
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(mockQuery.mock.calls[0][0]).toContain("FROM login_otps");
+    expect(mockQuery.mock.calls[0][0]).not.toContain("UPDATE login_otps");
+  });
+
+  it("accepts the code when the presented fingerprint MATCHES the issuance device", async () => {
+    // Same-fingerprint verify -> passes the mismatch guard and consumes the row,
+    // returning the owner's user_id as usual.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [otpRow({ device_fingerprint: "issuanceA" })] }) // SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }); // atomic consume
+    const { verifyLoginStepUp } = await import(
+      "../../../../src/shared/config/loginOtpService"
+    );
+    const ownerId = await verifyLoginStepUp(STEP_UP_ID, "123456", "issuanceA");
+    expect(ownerId).toBe(1);
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("consumed_at = now()"),
+      [otpRow().id]
     );
   });
 
@@ -225,7 +267,7 @@ describe("shared/config/loginOtpService", () => {
     expect(resendUpdate).not.toContain("attempts =");
 
     // The 20th wrong guess (19 -> 20 >= max) consumes the row + rejects.
-    await expect(verifyLoginStepUp(STEP_UP_ID, "999999")).rejects.toMatchObject({
+    await expect(verifyLoginStepUp(STEP_UP_ID, "999999", "fp-presented")).rejects.toMatchObject({
       statusCode: 429,
       code: "step_up_exhausted",
     });

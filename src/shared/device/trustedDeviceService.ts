@@ -104,11 +104,14 @@ export async function upsertTrustedDevice(
      DO UPDATE SET
        last_seen_at = now(),
        last_ip = EXCLUDED.last_ip,
-       last_asn = EXCLUDED.last_asn,
-       last_city = EXCLUDED.last_city,
-       last_country = EXCLUDED.last_country,
-       last_lat = EXCLUDED.last_lat,
-       last_lon = EXCLUDED.last_lon,
+       -- Part B: never BLANK previously-good geo history with a degraded
+       -- all-null GeoIP lookup. COALESCE keeps the stored value when the new
+       -- lookup came back null (last_ip is NOT geo — it always updates).
+       last_asn = COALESCE(EXCLUDED.last_asn, trusted_devices.last_asn),
+       last_city = COALESCE(EXCLUDED.last_city, trusted_devices.last_city),
+       last_country = COALESCE(EXCLUDED.last_country, trusted_devices.last_country),
+       last_lat = COALESCE(EXCLUDED.last_lat, trusted_devices.last_lat),
+       last_lon = COALESCE(EXCLUDED.last_lon, trusted_devices.last_lon),
        trust_status = 'trusted',
        is_current = TRUE`,
     [userId, fp, ip, geo.asn, geo.city, geo.country, geo.lat, geo.lon]

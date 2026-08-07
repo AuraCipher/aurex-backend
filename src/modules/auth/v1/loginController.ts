@@ -217,7 +217,10 @@ async function handleStepUp(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const { stepUpId, code, expiresIn } = await issueLoginStepUp(user.id);
+  // The issuance fingerprint is bound to the OTP row (M2): a verify from any
+  // OTHER device is rejected (step_up_device_mismatch), so a stolen code cannot
+  // mint a trusted_devices row for an attacker-chosen fingerprint.
+  const { stepUpId, code, expiresIn } = await issueLoginStepUp(user.id, ctx.fp);
 
   // Fire-and-forget the OTP email: the code is ALREADY persisted in login_otps
   // and the resend endpoint is the recovery path, so SMTP latency/outage must

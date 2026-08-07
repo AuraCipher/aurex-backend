@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { createHash } from "crypto";
 import { computeDeviceFingerprint, NO_SIGNAL_FINGERPRINT } from "../../../../src/shared/device/deviceFingerprint";
 
 const BASE = {
@@ -47,5 +48,40 @@ describe("shared/device/deviceFingerprint", () => {
   it("handles missing headers without throwing", () => {
     expect(computeDeviceFingerprint({})).toBe(NO_SIGNAL_FINGERPRINT);
     expect(computeDeviceFingerprint({ "user-agent": "x" })).not.toBe(NO_SIGNAL_FINGERPRINT);
+  });
+
+  it("computes a digest of the trimmed x-device-id when present (Part C)", () => {
+    // The stable opaque device identity REPLACES the weak header hash.
+    expect(computeDeviceFingerprint({ ...BASE, "x-device-id": "abc" })).toBe(
+      createHash("sha256").update("abc").digest("hex")
+    );
+    // Trimmed — surrounding whitespace is not part of the identity.
+    expect(computeDeviceFingerprint({ ...BASE, "x-device-id": "  abc  " })).toBe(
+      createHash("sha256").update("abc").digest("hex")
+    );
+    // Case is significant (opaque id — not lowercased).
+    expect(computeDeviceFingerprint({ ...BASE, "x-device-id": "ABC" })).not.toBe(
+      computeDeviceFingerprint({ ...BASE, "x-device-id": "abc" })
+    );
+    // Never equal to the header-only fingerprint for the same request.
+    expect(computeDeviceFingerprint({ ...BASE, "x-device-id": "abc" })).not.toBe(
+      computeDeviceFingerprint(BASE)
+    );
+  });
+
+  it("is byte-identical to the pre-existing header hash when x-device-id is absent (Part C)", () => {
+    // Regression guard: the absent-path must produce the EXACT prior bytes, not
+    // merely "a stable value". Captured digest of the six BASE headers before the
+    // Part C change — if this fails, the header loop was touched.
+    const PRE_CHANGE_BASE_DIGEST =
+      "7f4c994c61f191f9e6106d9f7e2f07d2294597d78c151ce7d4f7952e4f161d71";
+    expect(computeDeviceFingerprint(BASE)).toBe(PRE_CHANGE_BASE_DIGEST);
+    // An empty / whitespace-only device id is treated as absent too.
+    expect(computeDeviceFingerprint({ ...BASE, "x-device-id": "" })).toBe(
+      PRE_CHANGE_BASE_DIGEST
+    );
+    expect(computeDeviceFingerprint({ ...BASE, "x-device-id": "   " })).toBe(
+      PRE_CHANGE_BASE_DIGEST
+    );
   });
 });

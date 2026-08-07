@@ -34,6 +34,8 @@ interface StepUpRow {
   expires_at: Date;
   consumed_at: Date | null;
   created_at: Date;
+  /** Fingerprint of the device that ISSUED this step-up (bound at /login). */
+  device_fingerprint: string | null;
 }
 
 export interface StepUpIssued {
@@ -60,7 +62,10 @@ async function consumeStepUpRow(id: number): Promise<void> {
  * Issue a fresh step-up OTP for a login on a new device. Enforces the resend
  * cooldown against any still-active step-up for the same user.
  */
-export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
+export async function issueLoginStepUp(
+  userId: number,
+  fp: string
+): Promise<StepUpIssued> {
   // Opportunistic self-cleanup: expired rows for this user never block a new
   // code and don't accumulate (mirrors the nonce-sweep hygiene).
   await pool.query(
@@ -98,10 +103,12 @@ export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
   // NOT the per-code otp_max_attempts: because resends slide created_at on the
   // SAME row and never reset `attempts`, all wrong guesses across every resend
   // of this one step_up_id accumulate to a hard cap.
+  // The ISSUANCE fingerprint is stored so verifyLoginStepUp can refuse a code
+  // presented from any OTHER device (step_up_device_mismatch). See migration 034.
   await pool.query(
-    `INSERT INTO login_otps (step_up_id, user_id, code_hash, max_attempts, expires_at)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [stepUpId, userId, hashOtp(code), config.step_up_lifetime_max_attempts, expiresAt]
+    `INSERT INTO login_otps (step_up_id, user_id, code_hash, max_attempts, expires_at, device_fingerprint)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [stepUpId, userId, hashOtp(code), config.step_up_lifetime_max_attempts, expiresAt, fp]
   );
 
   return { stepUpId, code, expiresIn: config.step_up_ttl_minutes * 60 };
@@ -117,10 +124,11 @@ export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
  */
 export async function verifyLoginStepUp(
   stepUpId: string,
-  code: string
+  code: string,
+  presentedFp: string
 ): Promise<number> {
   const result = await pool.query<StepUpRow>(
-    `SELECT id, step_up_id, code_hash, attempts, max_attempts, expires_at, consumed_at, user_id
+    `SELECT id, step_up_id, code_hash, attempts, max_attempts, expires_at, consumed_at, user_id, device_fingerprint
        FROM login_otps
       WHERE step_up_id = $1 AND consumed_at IS NULL
       ORDER BY created_at DESC
@@ -133,6 +141,19 @@ export async function verifyLoginStepUp(
     throw createHttpError(404, "No pending step-up verification found", {
       code: "step_up_not_found",
     });
+  }
+
+  // M2: the code is bound to the device that ISSUED it (migration 034). If the
+  // verify request comes from a DIFFERENT device, reject WITHOUT consuming the
+  // row or spending an attempt — an attacker holding a stolen code cannot mint a
+  // trusted_devices row for a fingerprint of their choosing, and the legitimate
+  // user gets to retry from the right device.
+  if (row.device_fingerprint !== null && row.device_fingerprint !== presentedFp) {
+    throw createHttpError(
+      403,
+      "This code was issued for a different device - restart the login.",
+      { code: "step_up_device_mismatch" }
+    );
   }
 
   // Lifetime budget already exhausted (spread across prior resends of this

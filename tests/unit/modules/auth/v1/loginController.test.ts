@@ -306,7 +306,7 @@ describe("modules/auth/v1/loginController", () => {
     // critical: no session
     expect(mockSignInEmail).not.toHaveBeenCalled();
     // step-up OTP + alert email both fired
-    expect(mockIssueLoginStepUp).toHaveBeenCalledWith(user.id);
+    expect(mockIssueLoginStepUp).toHaveBeenCalledWith(user.id, "fp-abc");
     expect(mockSendOtp).toHaveBeenCalledWith(user.email, "123456");
     expect(mockSendNotificationEmail).toHaveBeenCalled();
     expect(mockIssueLoginAlert).toHaveBeenCalled();
