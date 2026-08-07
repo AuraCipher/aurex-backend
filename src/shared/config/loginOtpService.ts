@@ -46,6 +46,17 @@ export interface StepUpIssued {
 }
 
 /**
+ * Flip a login-otp row to consumed so it can never be matched again. Used when a
+ * lineage is exhausted (attempts reached the lifetime budget) — we burn the row
+ * so the client must re-enter /login (minting a fresh lineage) rather than keep
+ * polling a dead step_up_id. Profiled: a zero rowCount here is benign (the row
+ * may already be gone).
+ */
+async function consumeStepUpRow(id: number): Promise<void> {
+  await pool.query(`UPDATE login_otps SET consumed_at = now() WHERE id = $1`, [id]);
+}
+
+/**
  * Issue a fresh step-up OTP for a login on a new device. Enforces the resend
  * cooldown against any still-active step-up for the same user.
  */
@@ -83,10 +94,14 @@ export async function issueLoginStepUp(userId: number): Promise<StepUpIssued> {
   const stepUpId = crypto.randomUUID();
   const code = generateOtp();
   const expiresAt = new Date(Date.now() + config.step_up_ttl_minutes * 60 * 1000);
+  // max_attempts is the LINEAGE lifetime budget (config.step_up_lifetime_max_attempts),
+  // NOT the per-code otp_max_attempts: because resends slide created_at on the
+  // SAME row and never reset `attempts`, all wrong guesses across every resend
+  // of this one step_up_id accumulate to a hard cap.
   await pool.query(
     `INSERT INTO login_otps (step_up_id, user_id, code_hash, max_attempts, expires_at)
      VALUES ($1, $2, $3, $4, $5)`,
-    [stepUpId, userId, hashOtp(code), config.otp_max_attempts, expiresAt]
+    [stepUpId, userId, hashOtp(code), config.step_up_lifetime_max_attempts, expiresAt]
   );
 
   return { stepUpId, code, expiresIn: config.step_up_ttl_minutes * 60 };
@@ -120,12 +135,16 @@ export async function verifyLoginStepUp(
     });
   }
 
+  // Lifetime budget already exhausted (spread across prior resends of this
+  // lineage). Burn the row and make the client restart the login over; a new
+  // /login mints a fresh lineage with attempts=0. Distinct code
+  // `step_up_exhausted` (NOT `otp_attempts_exhausted`, which stays for the
+  // registration/email OTP service).
   if (row.attempts >= row.max_attempts) {
-    throw createHttpError(
-      429,
-      "Too many verification attempts. Please request a new code.",
-      { code: "otp_attempts_exhausted" }
-    );
+    await consumeStepUpRow(row.id);
+    throw createHttpError(429, "Too many attempts. Please start the login over.", {
+      code: "step_up_exhausted",
+    });
   }
 
   if (new Date(row.expires_at).getTime() < Date.now()) {
@@ -141,11 +160,11 @@ export async function verifyLoginStepUp(
       row.id,
     ]);
     if (newAttempts >= row.max_attempts) {
-      throw createHttpError(
-        429,
-        "Too many verification attempts. Please request a new code.",
-        { code: "otp_attempts_exhausted" }
-      );
+      // The guess that hit the lifetime cap consumes the row too.
+      await consumeStepUpRow(row.id);
+      throw createHttpError(429, "Too many attempts. Please start the login over.", {
+        code: "step_up_exhausted",
+      });
     }
     throw createHttpError(400, "Incorrect verification code", {
       code: "otp_invalid",
@@ -195,6 +214,15 @@ export async function resendLoginStepUp(
     });
   }
 
+  // Lineage already exhausted (attempts never reset across resends, so a 20th
+  // failed guess on ANY reissued code ends the whole lineage). Burn + reject.
+  if (row.attempts >= row.max_attempts) {
+    await consumeStepUpRow(row.id);
+    throw createHttpError(429, "Too many attempts. Please start the login over.", {
+      code: "step_up_exhausted",
+    });
+  }
+
   const cooldownMs = config.otp_resend_cooldown_seconds * 1000;
   const elapsedMs = Date.now() - new Date(row.created_at).getTime();
   if (elapsedMs < cooldownMs) {
@@ -209,11 +237,14 @@ export async function resendLoginStepUp(
   const code = generateOtp();
   const expiresAt = new Date(Date.now() + config.step_up_ttl_minutes * 60 * 1000);
   // Security: refresh created_at on EVERY resend so the cooldown window slides
-  // (an attacker cannot turn resends into an unlimited brute-force: 5 guesses
-  // per code, at most 1 resend per cooldown window). attempts resets to 0 only
-  // because the code_hash CHANGED — the old attempts were against the old code.
+  // (an attacker cannot turn resends into an unlimited brute-force: at most 1
+  // resend per cooldown window). `attempts` is deliberately NOT reset here —
+  // resends share the SAME lineage row, so every wrong guess against every
+  // reissued code accumulates to the lifetime budget
+  // (config.step_up_lifetime_max_attempts). A fresh lineage only starts on a
+  // NEW /login, which mints a new row with attempts=0.
   await pool.query(
-    `UPDATE login_otps SET code_hash = $1, expires_at = $2, attempts = 0, created_at = now()
+    `UPDATE login_otps SET code_hash = $1, expires_at = $2, created_at = now()
       WHERE id = $3`,
     [hashOtp(code), expiresAt, row.id]
   );

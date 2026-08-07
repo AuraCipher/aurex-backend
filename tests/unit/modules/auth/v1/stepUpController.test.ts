@@ -19,6 +19,7 @@ const { mockConfig } = vi.hoisted(() => ({
     otp_resend_cooldown_seconds: 60,
     step_up_ttl_minutes: 10,
     otp_max_attempts: 5,
+    step_up_lifetime_max_attempts: 20,
   },
 }));
 
@@ -67,7 +68,8 @@ function stepUpRow(overrides: Record<string, unknown> = {}) {
     user_id: 1,
     code_hash: CODE_HASH,
     attempts: 0,
-    max_attempts: 5,
+    // FIX A lifetime budget (attempts never reset across resends of a lineage).
+    max_attempts: 20,
     expires_at: new Date(Date.now() + 600_000),
     consumed_at: null,
     created_at: new Date(Date.now() - 120_000),
@@ -157,15 +159,42 @@ describe("modules/auth/v1/stepUpController", () => {
     expect(mockSignInEmail).not.toHaveBeenCalled();
   });
 
-  it("exhausted step-up → 429 otp_attempts_exhausted", async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [stepUpRow({ attempts: 5, max_attempts: 5 })] });
+  it("exhausted lineage → 429 step_up_exhausted, NO session, lineage consumed", async () => {
+    // SELECT (attempts 20/20 >= lifetime budget) + the consume the service issues.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow({ attempts: 20, max_attempts: 20 })] })
+      .mockResolvedValueOnce({ rowCount: 1 }); // consume UPDATE
 
     const verifyStepUp = await importVerify();
     await verifyStepUp(mockReq, mockRes, mockNext);
 
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(429);
-    expect(error.code).toBe("otp_attempts_exhausted");
+    expect(error.code).toBe("step_up_exhausted");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  it("an exhausted lineage never reaches step_up_account_mismatch or a session on repeat verify", async () => {
+    // First verify: row already at the cap -> step_up_exhausted + consumed.
+    // A repeat request then finds no active row (consumed) -> step_up_not_found,
+    // and crucially NEVER signs in / reaches the account-mismatch decision.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow({ attempts: 20, max_attempts: 20 })] }) // 1st verify SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }) // consume UPDATE
+      .mockResolvedValueOnce({ rows: [] }); // 2nd verify SELECT (consumed -> gone)
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+    const exhausted = mockNext.mock.calls[0][0];
+    expect(exhausted.statusCode).toBe(429);
+    expect(exhausted.code).toBe("step_up_exhausted");
+    expect(mockSignInEmail).not.toHaveBeenCalled();
+
+    mockNext.mockClear();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+    const repeat = mockNext.mock.calls[0][0];
+    expect(repeat.statusCode).toBe(404);
+    expect(repeat.code).toBe("step_up_not_found");
     expect(mockSignInEmail).not.toHaveBeenCalled();
   });
 

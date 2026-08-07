@@ -177,6 +177,38 @@ describe("modules/auth/v1/loginController", () => {
     expect(error.statusCode).toBe(401);
   });
 
+  it("equalizes timing: no-user and wrong-password each run EXACTLY ONE bcrypt.compare (dummy vs real hash)", async () => {
+    // Must match the module constant in loginController.ts (FIX 2: the cost-12
+    // dummy hash the no-user path burns against to close the timing oracle).
+    const DUMMY_BCRYPT_HASH =
+      "$2b$12$YE2kmb4rITpo84YooAGEruZDqLyhd3bJCSIjbGTqXsVBEuJScPUdO";
+
+    // (a) no-user: still a real bcrypt.compare against the DUMMY hash, then 401.
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    const loginUserA = await importController();
+    await loginUserA(mockReq, mockRes, mockNext);
+    const noUserError = mockNext.mock.calls[0][0];
+    expect(noUserError.statusCode).toBe(401);
+    expect(mockCompare).toHaveBeenCalledTimes(1);
+    expect(mockCompare).toHaveBeenCalledWith("correctpassword", DUMMY_BCRYPT_HASH);
+
+    // (b) wrong-password: one compare against the REAL stored hash, then 401.
+    mockNext.mockClear();
+    mockCompare.mockClear();
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(false);
+    const loginUserB = await importController();
+    await loginUserB(mockReq, mockRes, mockNext);
+    const wrongError = mockNext.mock.calls[0][0];
+    expect(wrongError.statusCode).toBe(401);
+    expect(mockCompare).toHaveBeenCalledTimes(1);
+    expect(mockCompare.mock.calls[0][1]).not.toBe(DUMMY_BCRYPT_HASH);
+
+    // Both burned a compare call => the caller sees the SAME work (and thus the
+    // same latency profile) whether the identifier exists or not.
+    expect(noUserError.statusCode).toBe(wrongError.statusCode);
+  });
+
   it("sets first_login_completed on first login", async () => {
     const user = pairedUser({ first_login_completed: false });
     mockQuery

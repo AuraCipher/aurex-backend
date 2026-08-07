@@ -21,6 +21,17 @@ import { issueLoginStepUp } from "../../../shared/config/loginOtpService";
 import { sendOtp, sendNotificationEmail } from "../../../shared/config/emailService";
 import { UserRow, mintSession } from "./loginSession";
 
+/**
+ * Cost-12 bcrypt hash of a NEVER-used dummy string. When no user matches the
+ * login identifier we still run a real bcrypt.compare(password, DUMMY_BCRYPT_HASH)
+ * before returning the 401, so the no-user response is indistinguishable (in
+ * response time AND status/message) from the wrong-password response — closing
+ * the account-presence timing oracle. Matches the app-wide cost-12 scheme
+ * (shared/auth/password.ts). The plaintext must never be a real password.
+ */
+const DUMMY_BCRYPT_HASH =
+  "$2b$12$YE2kmb4rITpo84YooAGEruZDqLyhd3bJCSIjbGTqXsVBEuJScPUdO";
+
 /** `t***@example.com` — enough to confirm which account received the code. */
 function maskEmail(email: string): string {
   const at = email.indexOf("@");
@@ -274,6 +285,12 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     const user = result.rows[0];
 
     if (!user) {
+      // Timing equalizer: burn a real cost-12 bcrypt.compare against the dummy
+      // hash so a non-existent account returns the SAME 401 in the SAME time as
+      // a wrong-password attempt (an early return here would let an attacker
+      // distinguish "no such account" by response latency). The result is
+      // discarded — the 401 is unconditional for the unknown identifier.
+      await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
       return next(createHttpError(401, "Invalid email, username, or password"));
     }
 

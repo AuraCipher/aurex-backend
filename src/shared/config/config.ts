@@ -73,6 +73,13 @@ const _config = {
   otp_ttl_minutes: parseInt(process.env.OTP_TTL_MINUTES || "10", 10),
   otp_max_attempts: parseInt(process.env.OTP_MAX_ATTEMPTS || "5", 10),
   otp_resend_cooldown_seconds: parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || "60", 10),
+  // LIFETIME-per-lineage guess budget for the step-up login OTP. Unlike
+  // otp_max_attempts (per-code, resets on resend), this is the TOTAL number of
+  // wrong codes a single login lineage (one step_up_id, which resends slide
+  // `created_at` on but never RESET `attempts` on) may see before it is
+  // exhausted AND consumed. Default 20; the `login_otps.max_attempts` column is
+  // repurposed to carry this lifetime budget (no new migration).
+  step_up_lifetime_max_attempts: parseInt(process.env.STEP_UP_LIFETIME_MAX_ATTEMPTS || "20", 10),
   // Registration session TTL (Phase B 7-step flow). Sliding window refreshed on
   // each successful step; a session left idle past this expires and must restart.
   registration_session_ttl_minutes: parseInt(process.env.REGISTRATION_SESSION_TTL_MINUTES || "45", 10),

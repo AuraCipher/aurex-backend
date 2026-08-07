@@ -8,6 +8,7 @@ const { mockConfig } = vi.hoisted(() => ({
     otp_resend_cooldown_seconds: 60,
     step_up_ttl_minutes: 10,
     otp_max_attempts: 5,
+    step_up_lifetime_max_attempts: 20,
   },
 }));
 
@@ -32,7 +33,9 @@ function otpRow(overrides: Record<string, unknown> = {}) {
     step_up_id: STEP_UP_ID,
     code_hash: CODE_HASH,
     attempts: 0,
-    max_attempts: 5,
+    // Lifetime budget for the whole lineage (FIX A): attempts is never reset on
+    // resend, so all wrong guesses across a single step_up_id cap at 20.
+    max_attempts: 20,
     expires_at: new Date(Date.now() + 600_000), // future
     consumed_at: null,
     // Outside the 60s resend cooldown by default so resend/re-issue flows pass.
@@ -63,7 +66,8 @@ describe("shared/config/loginOtpService", () => {
     expect(issued.stepUpId).toMatch(/^[0-9a-f-]{36}$/);
     expect(mockQuery).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO login_otps"),
-      expect.arrayContaining([expect.any(String), 1, CODE_HASH, 5])
+      // max_attempts is now the LINEAGE lifetime budget (20), not otp_max_attempts.
+      expect.arrayContaining([expect.any(String), 1, CODE_HASH, 20])
     );
   });
 
@@ -112,16 +116,25 @@ describe("shared/config/loginOtpService", () => {
     });
   });
 
-  it("rejects an exhausted step-up (otp_attempts_exhausted)", async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [otpRow({ attempts: 5, max_attempts: 5 })] });
+  it("exhausted lineage is consumed and rejected upfront (step_up_exhausted)", async () => {
+    // SELECT (attempts already at the lifetime cap) + consume UPDATE.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [otpRow({ attempts: 20, max_attempts: 20 })] })
+      .mockResolvedValueOnce({ rowCount: 1 });
 
     const { verifyLoginStepUp } = await import(
       "../../../../src/shared/config/loginOtpService"
     );
     await expect(verifyLoginStepUp(STEP_UP_ID, "123456")).rejects.toMatchObject({
       statusCode: 429,
-      code: "otp_attempts_exhausted",
+      code: "step_up_exhausted",
     });
+    // The exhausted lineage is BURNED (consumed_at) so the client must restart
+    // the login over rather than keep polling a dead step_up_id.
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE login_otps SET consumed_at = now()"),
+      [otpRow({ attempts: 20, max_attempts: 20 }).id]
+    );
   });
 
   it("rejects an expired step-up (otp_expired)", async () => {
@@ -187,5 +200,58 @@ describe("shared/config/loginOtpService", () => {
       statusCode: 429,
       code: "otp_resend_cooldown",
     });
+  });
+
+  it("accumulates attempts ACROSS resends (never reset) — the 20th wrong guess exhausts + consumes the lineage", async () => {
+    // A single login lineage at attempts=19/20: one resend, then one final wrong
+    // guess that pushes the lifetime budget over the cap.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [otpRow({ attempts: 19, max_attempts: 20 })] }) // resend SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }) // resend UPDATE (code reissue)
+      .mockResolvedValueOnce({ rows: [otpRow({ attempts: 19, max_attempts: 20 })] }) // verify SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }) // verify attempts UPDATE (19 -> 20)
+      .mockResolvedValueOnce({ rowCount: 1 }); // consume UPDATE (exhausted)
+
+    const { resendLoginStepUp, verifyLoginStepUp } = await import(
+      "../../../../src/shared/config/loginOtpService"
+    );
+    const resent = await resendLoginStepUp(STEP_UP_ID);
+    expect(resent.code).toBe("123456");
+
+    // FIX A: a resend must refresh created_at (cooldown slide) but must NOT reset
+    // `attempts` — the lifetime budget accumulates across every reissued code.
+    const resendUpdate = mockQuery.mock.calls[1][0] as string;
+    expect(resendUpdate).toContain("created_at = now()");
+    expect(resendUpdate).not.toContain("attempts =");
+
+    // The 20th wrong guess (19 -> 20 >= max) consumes the row + rejects.
+    await expect(verifyLoginStepUp(STEP_UP_ID, "999999")).rejects.toMatchObject({
+      statusCode: 429,
+      code: "step_up_exhausted",
+    });
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE login_otps SET consumed_at = now()"),
+      expect.anything()
+    );
+  });
+
+  it("REJECTS a further resend once the lineage is already exhausted (step_up_exhausted)", async () => {
+    // attempts is already at the lifetime cap -> exhausted check fires BEFORE the
+    // cooldown, consuming the row so the lineage cannot be resurrected.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [otpRow({ attempts: 20, max_attempts: 20 })] }) // resend SELECT
+      .mockResolvedValueOnce({ rowCount: 1 }); // consume UPDATE
+
+    const { resendLoginStepUp } = await import(
+      "../../../../src/shared/config/loginOtpService"
+    );
+    await expect(resendLoginStepUp(STEP_UP_ID)).rejects.toMatchObject({
+      statusCode: 429,
+      code: "step_up_exhausted",
+    });
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining("UPDATE login_otps SET consumed_at = now()"),
+      expect.anything()
+    );
   });
 });

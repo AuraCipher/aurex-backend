@@ -27,10 +27,24 @@ export const loginLimiter = rateLimit({
  * source IPs against a single known account. Keyed on the normalized identifier
  * (falls back to IP when the body is absent) so a burst of failures on one
  * account is throttled regardless of origin IP.
+ *
+ * Failure-only counting (skipSuccessfulRequests: true): only responses with
+ * statusCode >= 400 increment the bucket. Successful logins (200 / 202 step-up)
+ * are NEVER counted, so a genuine user logging in repeatedly (or an attacker
+ * whose guesses happen to succeed) cannot self-lock the account — while a real
+ * credential-stuffing streak of 401s still eats the 10-per-15min budget.
+ * Caveats (both intended):
+ *   1. 403 device blocks (impossible_travel / account_locked / email_not_verified)
+ *      are >=400 and still count as failures — correct, they are attempts.
+ *   2. The status code must be known before the response body is sent (normal
+ *      Express flow; the login route is not streaming), otherwise the limiter
+ *      cannot classify the request.
  */
 export const accountLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  // Only genuine failure streaks (>=400) consume the account budget.
+  skipSuccessfulRequests: true,
   keyGenerator: (req: Request) => {
     const raw = (req.body as { identifier?: unknown } | undefined)?.identifier;
     const identifier = typeof raw === "string" ? raw.trim().toLowerCase() : "";
