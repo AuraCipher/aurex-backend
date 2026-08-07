@@ -14,6 +14,19 @@ describe("shared/config/config", () => {
         "Missing required environment variable: NONEXISTENT_VAR_XYZ"
       );
     });
+
+    it("INTERNAL_API_KEY is REQUIRED (throws when unset, no default fallback)", async () => {
+      const { getRequiredEnv } = await import("../../../../src/shared/config/config");
+      const previous = process.env.INTERNAL_API_KEY;
+      delete process.env.INTERNAL_API_KEY;
+      try {
+        expect(() => getRequiredEnv("INTERNAL_API_KEY")).toThrow(
+          "Missing required environment variable: INTERNAL_API_KEY"
+        );
+      } finally {
+        process.env.INTERNAL_API_KEY = previous;
+      }
+    });
   });
 
   describe("config object", () => {
@@ -58,6 +71,25 @@ describe("shared/config/config", () => {
     it("mtls_internal_port defaults to 9443", async () => {
       const { config } = await import("../../../../src/shared/config/config");
       expect(config.mtls_internal_port).toBe(9443);
+    });
+
+    it("internal_api_key is read from env (no dev fallback)", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.internal_api_key).toBe("dev-internal-key");
+    });
+
+    it("internal_ip_allowlist defaults to loopback addresses", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.internal_ip_allowlist).toBeInstanceOf(Set);
+      expect(config.internal_ip_allowlist.has("127.0.0.1")).toBe(true);
+      expect(config.internal_ip_allowlist.has("::1")).toBe(true);
+      expect(config.internal_ip_allowlist.has("::ffff:127.0.0.1")).toBe(true);
+    });
+
+    it("internal_token_rate_limit_max defaults to 60 per window", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.internal_token_rate_limit_max).toBe(60);
+      expect(config.internal_token_rate_limit_window_ms).toBe(60000);
     });
 
   });

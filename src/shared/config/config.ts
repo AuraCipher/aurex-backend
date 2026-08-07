@@ -24,7 +24,29 @@ const _config = {
 
   // Service-to-service auth
   service_auth_token_expiry_sec: parseInt(process.env.SERVICE_AUTH_TOKEN_EXPIRY_SEC || "60", 10),
-  internal_api_key: process.env.INTERNAL_API_KEY || "dev-internal-key",
+  // REQUIRED — no default. Guards POST /api/v1/internal/token (and /health).
+  // A hardcoded fallback would let anyone mint impersonation capability tokens,
+  // so we fail loudly at startup when this is unset (mirroring the RS256-key
+  // fail-loud pattern for DATABASE_URL/JWT_SECRET/VAULT_ENCRYPTION_KEY).
+  internal_api_key: getRequiredEnv("INTERNAL_API_KEY"),
+  // Client IPs permitted to mint capability tokens. The AI service is
+  // co-located, so default to loopback only (IPv4 and IPv6 forms). Env value:
+  // comma-separated IPs. Matched against req.ip (honours TRUST_PROXY per the
+  // module rule). Read-only at runtime.
+  internal_ip_allowlist: new Set(
+    (process.env.INTERNAL_IP_ALLOWLIST || "127.0.0.1,::1,::ffff:127.0.0.1")
+      .split(",").map((s) => s.trim()).filter(Boolean)
+  ),
+  // Legitimate capability-token scope prefixes, overridable via env
+  // (comma-separated). Empty = fall back to the hardcoded allowlist embedded
+  // in the service-auth scope helper. Requested scopes outside it are rejected
+  // with 403, killing the impl-personation vector C1.
+  internal_token_scope_allowlist: (process.env.INTERNAL_TOKEN_SCOPE_ALLOWLIST || "")
+    .split(",").map((s) => s.trim()).filter(Boolean),
+  // Dedicated limiter for POST /api/v1/internal/token (per IP). Kept separate
+  // from the shared API limiter so the health endpoint is never throttled.
+  internal_token_rate_limit_max: parseInt(process.env.INTERNAL_TOKEN_RATE_LIMIT_MAX || "60", 10),
+  internal_token_rate_limit_window_ms: parseInt(process.env.INTERNAL_TOKEN_RATE_LIMIT_WINDOW_MS || "60000", 10),
   audit_log_dir: process.env.AUDIT_LOG_DIR || "./logs/audit",
   cert_dir: process.env.CERT_DIR || "./certs",
   nonce_cleanup_interval: parseInt(process.env.NONCE_CLEANUP_INTERVAL_MS || "300000", 10),

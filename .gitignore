@@ -39,3 +39,4 @@ certs/python-server-key.pem
 certs/node-client-key.pem
 certs/ca.srl
 certs/
+.claude/

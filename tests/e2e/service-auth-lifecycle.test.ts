@@ -78,10 +78,15 @@ describe("E2E: Service-auth flow", () => {
     it("issues a capability token with valid API key -> 200", async () => {
       mockSign.mockReturnValue("mock-token-abc");
       mockQuery.mockResolvedValue({ rows: [] });
+      // Node derives uid from the verified end-user JWT.
+      mockGetSession.mockReset().mockResolvedValue({
+        user: { id: "better-uuid", business_user_id: 1 },
+      });
 
       const res = await request(app)
         .post("/api/v1/internal/token")
         .set("x-internal-api-key", "dev-internal-key")
+        .set("X-End-User-Token", "mock-user-jwt")
         .send({ uid: 1, scope: "notes:*", tid: "trace-e2e" });
 
       expect(res.status).toBe(200);
@@ -93,6 +98,7 @@ describe("E2E: Service-auth flow", () => {
     it("rejects token issuance without API key -> 401", async () => {
       const res = await request(app)
         .post("/api/v1/internal/token")
+        .set("X-End-User-Token", "mock-user-jwt")
         .send({ uid: 1, scope: "notes:*", tid: "trace-e2e" });
 
       expect(res.status).toBe(401);
@@ -103,13 +109,14 @@ describe("E2E: Service-auth flow", () => {
       const res = await request(app)
         .post("/api/v1/internal/token")
         .set("x-internal-api-key", "wrong-key")
+        .set("X-End-User-Token", "mock-user-jwt")
         .send({ uid: 1, scope: "notes:*", tid: "trace-e2e" });
 
       expect(res.status).toBe(401);
       expect(res.body.message).toContain("Invalid internal API key");
     });
 
-    it("rejects token issuance when uid is missing -> 400", async () => {
+    it("rejects token issuance when end-user JWT is missing -> 401", async () => {
       mockQuery.mockResolvedValue({ rows: [] });
 
       const res = await request(app)
@@ -117,7 +124,55 @@ describe("E2E: Service-auth flow", () => {
         .set("x-internal-api-key", "dev-internal-key")
         .send({ scope: "notes:*", tid: "trace-e2e" });
 
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(401);
+      expect(res.body.error).toBe("Missing end-user token");
+    });
+
+    it("rejects token issuance when end-user JWT is invalid/expired -> 401", async () => {
+      mockQuery.mockResolvedValue({ rows: [] });
+      // No valid session resolves (expired/invalid end-user JWT).
+      mockGetSession.mockReset().mockResolvedValue({ user: null });
+
+      const res = await request(app)
+        .post("/api/v1/internal/token")
+        .set("x-internal-api-key", "dev-internal-key")
+        .set("X-End-User-Token", "expired-user-jwt")
+        .send({ scope: "notes:*", tid: "trace-e2e" });
+
+      expect(res.status).toBe(401);
+    });
+
+    it("rejects token issuance when scope not allowed -> 403", async () => {
+      mockQuery.mockResolvedValue({ rows: [] });
+      mockGetSession.mockReset().mockResolvedValue({
+        user: { id: "better-uuid", business_user_id: 1 },
+      });
+
+      const res = await request(app)
+        .post("/api/v1/internal/token")
+        .set("x-internal-api-key", "dev-internal-key")
+        .set("X-End-User-Token", "mock-user-jwt")
+        .send({ scope: "sys:admin", tid: "trace-e2e" });
+
+      expect(res.status).toBe(403);
+    });
+
+    it("mints token with VERIFIED uid, ignoring a forged body uid -> 200", async () => {
+      mockQuery.mockResolvedValue({ rows: [] });
+      mockSign.mockReturnValue("mock-token-abc");
+      mockGetSession.mockReset().mockResolvedValue({
+        user: { id: "better-uuid", business_user_id: 1 },
+      });
+
+      const res = await request(app)
+        .post("/api/v1/internal/token")
+        .set("x-internal-api-key", "dev-internal-key")
+        .set("X-End-User-Token", "mock-user-jwt")
+        // Forged body uid — must be ignored in favour of the verified JWT uid.
+        .send({ uid: 999, scope: "notes:*", tid: "trace-e2e" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.token).toBe("mock-token-abc");
     });
 
     it("rejects token issuance when scope is missing -> 400", async () => {
@@ -194,11 +249,15 @@ describe("E2E: Service-auth flow", () => {
     it("replays same token -> second request 403", async () => {
       mockSign.mockReturnValue("replay-test-token");
       mockNonceTracking();
+      mockGetSession.mockReset().mockResolvedValue({
+        user: { id: "better-uuid", business_user_id: 1 },
+      });
 
       // Issue a token through the internal endpoint
       const issueRes = await request(app)
         .post("/api/v1/internal/token")
         .set("x-internal-api-key", "dev-internal-key")
+        .set("X-End-User-Token", "mock-user-jwt")
         .send({ uid: 1, scope: "notes:*", tid: "trace-replay" });
       expect(issueRes.status).toBe(200);
       const token = issueRes.body.token;
