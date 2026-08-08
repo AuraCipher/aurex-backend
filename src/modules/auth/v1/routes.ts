@@ -1,6 +1,14 @@
 import { Router } from "express";
 import { jwtTokenVerifier } from "./signIn/jwtTokenVerifierMiddleware";
-import { loginLimiter, accountLoginLimiter, registerLimiter } from "./authRateLimit";
+import {
+  loginLimiter,
+  accountLoginLimiter,
+  registerLimiter,
+  recoverLimiter,
+  recoverAccountLimiter,
+  recoverValidateLimiter,
+  recoverConsumeLimiter,
+} from "./authRateLimit";
 import { validateRequest } from "./signUp/validateRequestMiddleWare";
 import { disposableEmailCheck } from "./signUp/disposableEmailMiddleware";
 import { breachedPasswordCheck } from "./signUp/breachedPasswordMiddleware";
@@ -44,6 +52,15 @@ import {
   stepUpResendValidator,
   deviceIdParamValidator,
 } from "./stepUpValidators";
+import {
+  requestRecovery,
+  validateRecovery,
+  consumeRecovery,
+} from "./recoveryController";
+import {
+  recoverRequestValidator,
+  recoverConsumeValidator,
+} from "./recoveryValidators";
 
 const authRouter = Router();
 
@@ -133,5 +150,29 @@ authRouter.patch("/profile", jwtTokenVerifier, updateProfile);
 
 // POST /change-password — change current user's password
 authRouter.post("/change-password", jwtTokenVerifier, changePassword);
+
+// ── Self-service password recovery (H4/Chain 3) ─────────────────────────────
+// POST /recover/request — neutral 200 to everyone; mails a one-time token ONLY
+//                          when the account is email-verified AND security-locked.
+//                          Double limiter: per-IP (email-bombing) + per-identifier.
+// GET  /recover/validate  — proof-of-possession check of a raw token (no consume).
+// POST /recover/consume   — token + newPassword → rotate both stores, clear
+//                          forced_password_reset, revoke ALL sessions, burn token.
+authRouter.post(
+  "/recover/request",
+  recoverLimiter,
+  recoverAccountLimiter,
+  recoverRequestValidator(),
+  validateRequest,
+  requestRecovery
+);
+authRouter.get("/recover/validate", recoverValidateLimiter, validateRecovery);
+authRouter.post(
+  "/recover/consume",
+  recoverConsumeLimiter,
+  recoverConsumeValidator(),
+  validateRequest,
+  consumeRecovery
+);
 
 export default authRouter;

@@ -16,6 +16,10 @@ adminRouter.get("/telemetry", jwtTokenVerifier, isAdmin, AdminTelemetryControlle
 // User Management
 adminRouter.get("/users", jwtTokenVerifier, isAdmin, AdminUserController.getUsers);
 adminRouter.get("/users/:id", jwtTokenVerifier, isAdmin, AdminUserController.getUserDetail);
+// Support/manual unlock for a forced_password_reset account lock. Same admin
+// gate as every admin route (jwtTokenVerifier + isAdmin); first admin WRITE
+// route — method differs from GET /users/:id so ordering is safe.
+adminRouter.post("/users/:id/unlock", jwtTokenVerifier, isAdmin, AdminUserController.unlockUser);
 
 // Analytics
 adminRouter.get("/analytics/registrations", jwtTokenVerifier, isAdmin, AdminTelemetryController.getRegistrationAnalytics);

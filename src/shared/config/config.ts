@@ -120,6 +120,10 @@ const _config = {
   impossible_travel_distance_km: parseInt(process.env.IMPOSSIBLE_TRAVEL_DISTANCE_KM || "250", 10),
   // TTL for the "trust this device" login-alert tokens (single-use).
   alert_ttl_minutes: parseInt(process.env.ALERT_TOKEN_TTL_MINUTES || "30", 10),
+  // TTL for self-service password recovery tokens (single-use, emailed).
+  // Default 45 min — long enough for an inbox check, short enough that a leaked
+  // link has a bounded lifetime.
+  recovery_ttl_minutes: parseInt(process.env.RECOVERY_TOKEN_TTL_MINUTES || "45", 10),
   // Public base URL used to build the device-trust link inside alert emails.
   backend_public_base_url: process.env.BACKEND_PUBLIC_BASE_URL || "http://localhost:9000",
 };

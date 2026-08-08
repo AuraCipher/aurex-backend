@@ -38,4 +38,41 @@ describe("integration/modules/auth/v1/routes", () => {
     expect(router.stack).toBeDefined();
     expect(router.stack.length).toBeGreaterThanOrEqual(5);
   });
+
+  it("registers the self-service recovery routes (request / validate / consume)", async () => {
+    const authRouterMod = await import("../../../../../src/modules/auth/v1/routes");
+    const router = authRouterMod.default as any;
+
+    const paths = router.stack
+      .map((l: any) => l?.route?.path)
+      .filter((p: unknown) => typeof p === "string");
+    expect(paths).toContain("/recover/request");
+    expect(paths).toContain("/recover/validate");
+    expect(paths).toContain("/recover/consume");
+
+    const requestLayer = router.stack.find(
+      (l: any) => l?.route?.path === "/recover/request"
+    );
+    const consumeLayer = router.stack.find(
+      (l: any) => l?.route?.path === "/recover/consume"
+    );
+    // POST verbs only.
+    expect(requestLayer.route.methods.post).toBe(true);
+    expect(consumeLayer.route.methods.get).toBeUndefined();
+    expect(requestLayer.route.methods.get).toBeUndefined();
+    expect(authRouterMod.default).toBeDefined();
+  });
+
+  it("gates recover/request with the per-IP + per-account limiters", async () => {
+    const authRouterMod = await import("../../../../../src/modules/auth/v1/routes");
+    const { recoverLimiter, recoverAccountLimiter } = await import(
+      "../../../../../src/modules/auth/v1/authRateLimit"
+    );
+    const requestLayer = authRouterMod.default.stack.find(
+      (l: any) => l?.route?.path === "/recover/request"
+    );
+    const handlers = requestLayer.route.stack.map((s: any) => s.handle);
+    expect(handlers[0]).toBe(recoverLimiter);
+    expect(handlers[1]).toBe(recoverAccountLimiter);
+  });
 });

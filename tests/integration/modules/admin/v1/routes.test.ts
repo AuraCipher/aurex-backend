@@ -38,4 +38,28 @@ describe("integration/modules/admin/v1/routes", () => {
     expect(router.stack).toBeDefined();
     expect(router.stack.length).toBeGreaterThanOrEqual(10);
   });
+
+  it("registers POST /users/:id/unlock behind jwtTokenVerifier + isAdmin + unlockUser", async () => {
+    const adminRouterMod = await import("../../../../../src/modules/admin/v1/routes");
+    const AdminUserController = await import(
+      "../../../../../src/modules/admin/v1/users/AdminUserController"
+    );
+    const { isAdmin } = await import("../../../../../src/middlewares/isAdminMiddleware");
+    const { jwtTokenVerifier } = await import(
+      "../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware"
+    );
+    const router = adminRouterMod.default as any;
+
+    const layer = router.stack.find(
+      (l: any) => l?.route?.path === "/users/:id/unlock"
+    );
+    expect(layer).toBeDefined();
+    expect(layer.route.methods.post).toBe(true);
+
+    // Middleware sandwich: [jwtTokenVerifier, isAdmin, unlockUser] in order.
+    const handlers = layer.route.stack.map((s: any) => s.handle);
+    expect(handlers[0]).toBe(jwtTokenVerifier);
+    expect(handlers[1]).toBe(isAdmin);
+    expect(handlers[2]).toBe(AdminUserController.unlockUser);
+  });
 });

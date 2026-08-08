@@ -92,5 +92,10 @@ describe("shared/config/config", () => {
       expect(config.internal_token_rate_limit_window_ms).toBe(60000);
     });
 
+    it("recovery_ttl_minutes defaults to 45", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.recovery_ttl_minutes).toBe(45);
+    });
+
   });
 });

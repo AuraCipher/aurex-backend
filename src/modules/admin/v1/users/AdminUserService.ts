@@ -1,4 +1,80 @@
 import { pool } from "../../../../shared/db/pool";
+import bcrypt from "bcryptjs";
+
+export interface UnlockUserOptions {
+  /** When provided, ALSO rotate both password stores (a true "support reset"). */
+  new_password?: string;
+  /**
+   * Kill every better-auth session (the processWasNotMeAlert delete). Defaults
+   * to TRUE: clearing the flag alone would re-arm the attacker's live sessions.
+   */
+  revoke_sessions?: boolean;
+}
+
+/**
+ * Manual support unlock for a security-locked account (self-service recovery is
+ * email-based; this is the "email not viable" path). One transaction:
+ *  1. always `UPDATE users SET forced_password_reset = FALSE` (guard: rowCount 0
+ *     → user missing → ROLLBACK + false);
+ *  2. optionnally rotates BOTH password stores (users.password_hash +
+ *     betteraccounts."password", the change-password pair);
+ *  3. optionnally revokes ALL better-auth sessions (default true).
+ * Returns false (nothing persisted) when the user does not exist.
+ */
+export const unlockUser = async (
+  userId: number,
+  opts: UnlockUserOptions = {}
+): Promise<boolean> => {
+  const newHash = opts.new_password ? await bcrypt.hash(opts.new_password, 12) : null;
+  const revokeSessions = opts.revoke_sessions !== false;
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const update = await client.query(
+      `UPDATE users SET forced_password_reset = FALSE, updated_at = NOW() WHERE id = $1`,
+      [userId]
+    );
+    if ((update.rowCount ?? 0) === 0) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+
+    if (newHash) {
+      // A "support reset" must rotate BOTH stores (the login gate bcrypt-checks
+      // users.password_hash FIRST, then better-auth verifies the credential), or
+      // the owner would still be locked out by the old hash.
+      await client.query(
+        `UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
+        [newHash, userId]
+      );
+      await client.query(
+        `UPDATE betteraccounts
+            SET "password" = $1
+          WHERE "providerId" = 'credential'
+            AND "userId" = (SELECT better_auth_user_id FROM users WHERE id = $2)`,
+        [newHash, userId]
+      );
+    }
+
+    if (revokeSessions) {
+      await client.query(
+        `DELETE FROM sessions
+          WHERE "userId" = (SELECT better_auth_user_id FROM users WHERE id = $1)`,
+        [userId]
+      );
+    }
+
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
 
 export const getAllUsersData = async (limit: number = 500) => {
   const query = `

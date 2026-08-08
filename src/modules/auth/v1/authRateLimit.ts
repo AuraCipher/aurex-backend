@@ -58,6 +58,82 @@ export const accountLoginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/**
+ * Per-IP limiter for POST /recover/request (10/hr). Guards the email-bombing
+ * vector: the endpoint ALWAYS returns a neutral 200 (see
+ * recoveryController.ts) and mails at most once per locked account, so the
+ * per-IP budget caps how many inboxes any one origin can spam per hour.
+ */
+export const recoverLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req: Request) => clientIp(req),
+  message: {
+    success: false,
+    message: "Too many password-recovery requests. Please try again after 1 hour.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Per-ACCOUNT limiter for POST /recover/request (3/hr), identifier-keyed like
+ * accountLoginLimiter. Deliberately does NOT set skipSuccessfulRequests: every
+ * branch of the handler returns 200 (neutral, anti-enumeration), so the bucket
+ * must count ALL requests to actually throttle an attacker hammering one
+ * identifier. Without it, an attacker could rotate source IPs and hit the same
+ * account's inbox every hour.
+ */
+export const recoverAccountLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyGenerator: (req: Request) => {
+    const raw = (req.body as { identifier?: unknown } | undefined)?.identifier;
+    const identifier = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return `recover-account:${identifier || clientIp(req)}`;
+  },
+  message: {
+    success: false,
+    message: "Too many recovery requests for this account. Please try again after 1 hour.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Per-IP limiter for GET /recover/validate (60/15min). Cheap oracle, but the
+ * raw token is 256 bits of entropy — brute force is moot; the budget only
+ * defuses enumeration-of-spam at scale.
+ */
+export const recoverValidateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  keyGenerator: (req: Request) => clientIp(req),
+  message: {
+    success: false,
+    message: "Too many recovery-token checks. Please try again after 15 minutes.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Per-IP limiter for POST /recover/consume (5/hr). Resetting a password is a
+ * rare, high-stakes event; a small budget is plenty for a legit owner while
+ * capping replay attempts from a stolen link.
+ */
+export const recoverConsumeLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req: Request) => clientIp(req),
+  message: {
+    success: false,
+    message: "Too many password-reset attempts. Please try again after 1 hour.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 export const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   // Phase B: this limiter now gates SESSION CREATION (step 1) only, not the
