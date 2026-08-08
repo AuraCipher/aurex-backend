@@ -279,10 +279,15 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { identifier, password } = req.body;
 
+    // Username matching is case-insensitive, backed by the functional UNIQUE
+    // index users_username_lower_key (migration 038) — so `JohnDoe` and
+    // `johndoe` are the same account and this can still match at most one row.
+    // TODO: email matching stays byte-exact here; emails are stored lowercase at
+    // registration, so a mixed-case email entry fails to match. Out of scope.
     const query = `SELECT id, username, email, password_hash, first_name, last_name,
                    first_login_completed, voice_registered, voice_lock_enabled, is_admin,
                    is_verified, better_auth_user_id, forced_password_reset
-                   FROM users WHERE email = $1 OR username = $1`;
+                   FROM users WHERE email = $1 OR LOWER(username) = LOWER($1)`;
 
     const result = await pool.query<UserRow>(query, [identifier]);
     const user = result.rows[0];

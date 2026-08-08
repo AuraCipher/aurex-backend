@@ -264,7 +264,7 @@ describe("modules/auth/v1/loginController", () => {
     expect(error.message).toContain("Invalid email, username, or password");
   });
 
-  it("queries by email OR username", async () => {
+  it("queries by email OR case-insensitive username", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
     mockCompare.mockResolvedValueOnce(true);
 
@@ -272,7 +272,7 @@ describe("modules/auth/v1/loginController", () => {
     await loginUser(mockReq, mockRes, mockNext);
 
     expect(mockQuery).toHaveBeenCalledWith(
-      expect.stringContaining("WHERE email = $1 OR username = $1"),
+      expect.stringContaining("WHERE email = $1 OR LOWER(username) = LOWER($1)"),
       ["test@example.com"]
     );
   });

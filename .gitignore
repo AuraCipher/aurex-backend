@@ -29,16 +29,10 @@ Thumbs.db
 *.pid
 *.seed
 
-# Certificates — never commit private keys
-# RS256 service-auth signing key
-certs/service-auth-private.pem
-# mTLS private keys (internal HTTPS listener) + CA serial
-certs/ca-key.pem
-certs/node-server-key.pem
-certs/python-server-key.pem
-certs/node-client-key.pem
-certs/ca.srl
-certs/service-auth-public.pem
-certs/
+/certs
 .claude/
 .env.backup
+# Live/local secret files — never commit
+.env.live
+.env.*
+!.env.example

@@ -59,7 +59,32 @@ export const auth = betterAuth({
       },
     },
   },
-  session: { modelName: "sessions" },
+  /**
+   * Session lifetime -> SLIDING idle window with an absolute ceiling.
+   *
+   * `expiresIn` / `updateAge` were previously omitted, so better-auth's own
+   * defaults applied implicitly (7 days / 1 day). They are now EXPLICIT: the
+   * policy is a reviewable decision rather than a library default that could
+   * change under us on an upgrade.
+   *
+   * The model is deliberately sliding, not fixed: `auth.api.getSession` (called
+   * by jwtTokenVerifier on every authenticated request) pushes `expiresAt`
+   * forward to now + expiresIn once per `updateAge`, so an actively used session
+   * survives and only an IDLE one dies. `updateAge` exists purely so that
+   * refresh costs one session UPDATE per day instead of one per request.
+   *
+   * What better-auth does NOT provide is an absolute cap — a purely sliding
+   * window means a session touched at least once per idle window lives forever,
+   * including a stolen one. `config.session_absolute_max_seconds` supplies that
+   * ceiling and is enforced in jwtTokenVerifier (rejects) plus the orphan-cleanup
+   * scheduler (deletes), measured from `sessions."createdAt"` and never extended
+   * by activity.
+   */
+  session: {
+    modelName: "sessions",
+    expiresIn: config.session_ttl_seconds,
+    updateAge: config.session_update_age_seconds,
+  },
   account: { modelName: "betteraccounts" },
   verification: { modelName: "verifications" },
 });

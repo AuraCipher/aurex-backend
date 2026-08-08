@@ -40,11 +40,13 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
 
     // 2. Re-select and re-verify the credentials on THIS request (never trust
     //    the login request's earlier verification — this is a new request).
+    // Case-insensitive username match, identical to the loginUser lookup this
+    // re-verifies (users_username_lower_key, migration 038).
     const result = await pool.query<UserRow>(
       `SELECT id, username, email, password_hash, first_name, last_name,
               first_login_completed, voice_registered, voice_lock_enabled, is_admin,
               is_verified, better_auth_user_id, forced_password_reset
-         FROM users WHERE email = $1 OR username = $1`,
+         FROM users WHERE email = $1 OR LOWER(username) = LOWER($1)`,
       [identifier]
     );
     const user = result.rows[0];

@@ -67,4 +67,35 @@ describe("modules/service-auth/v1/endUserJwt (resolveEndUserJwt)", () => {
       "no business user id"
     );
   });
+
+  // The absolute session ceiling must hold on THIS path too. It is the only other
+  // place a better-auth session becomes a business identity, so without the check
+  // a session past the ceiling — rejected by every normal route — could still mint
+  // capability tokens.
+  describe("absolute session ceiling", () => {
+    it("refuses to mint for a session created past the absolute ceiling", async () => {
+      const { config } = await import("../../../../../src/shared/config/config");
+      mockGetSession.mockResolvedValue({
+        user: { id: "better-uuid", business_user_id: 42 },
+        session: {
+          createdAt: new Date(Date.now() - (config.session_absolute_max_seconds + 3600) * 1000),
+          // Still unexpired — the sliding window kept it alive.
+          expiresAt: new Date(Date.now() + 86400 * 1000),
+        },
+      });
+
+      await expect(resolveEndUserJwt("aged", HEADERS)).rejects.toThrow(
+        "exceeded the absolute session lifetime"
+      );
+    });
+
+    it("mints normally for a session inside the ceiling", async () => {
+      mockGetSession.mockResolvedValue({
+        user: { id: "better-uuid", business_user_id: 42 },
+        session: { createdAt: new Date(Date.now() - 86400 * 1000) },
+      });
+
+      await expect(resolveEndUserJwt("fresh", HEADERS)).resolves.toBe(42);
+    });
+  });
 });

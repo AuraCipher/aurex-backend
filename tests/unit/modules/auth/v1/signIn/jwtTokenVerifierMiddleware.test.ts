@@ -112,4 +112,71 @@ describe("modules/auth/v1/signIn/jwtTokenVerifierMiddleware", () => {
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(401);
   });
+
+  // ── Absolute session ceiling ───────────────────────────────────────────────
+  // better-auth's sliding window has no native maximum, so a session refreshed
+  // by activity would otherwise live forever.
+  describe("absolute session max age", () => {
+    const daysAgo = (days: number): Date => new Date(Date.now() - days * 86400 * 1000);
+
+    it("rejects a session created past the absolute ceiling, even though it is still unexpired", async () => {
+      const { config } = await import("../../../../../../src/shared/config/config");
+      const pastCeiling = daysAgo(config.session_absolute_max_seconds / 86400 + 1);
+      mockGetSession.mockResolvedValueOnce({
+        user: { id: "better-uuid", business_user_id: 42 },
+        // expiresAt is in the FUTURE — the sliding window kept it alive.
+        session: { createdAt: pastCeiling, expiresAt: new Date(Date.now() + 86400 * 1000) },
+      });
+
+      const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
+      await jwtTokenVerifier(mockReq, mockRes, mockNext);
+
+      const error = mockNext.mock.calls[0][0];
+      expect(error.statusCode).toBe(401);
+      expect(error.message).toContain("Session expired");
+      expect(error.code).toBe("session_max_age_exceeded");
+      // The session's business_user_id (42) was never assigned — the request is
+      // rejected before identity resolution, so req.userId keeps its fixture value.
+      expect(mockReq.userId).not.toBe(42);
+    });
+
+    it("accepts a session created within the ceiling", async () => {
+      mockGetSession.mockResolvedValueOnce({
+        user: { id: "better-uuid", business_user_id: 42 },
+        session: { createdAt: daysAgo(1) },
+      });
+
+      const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
+      await jwtTokenVerifier(mockReq, mockRes, mockNext);
+
+      expect(mockReq.userId).toBe(42);
+      expect(mockNext).toHaveBeenCalledWith();
+    });
+
+    it("accepts an ISO-string createdAt (kysely may return it unparsed)", async () => {
+      mockGetSession.mockResolvedValueOnce({
+        user: { id: "better-uuid", business_user_id: 42 },
+        session: { createdAt: daysAgo(2).toISOString() },
+      });
+
+      const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
+      await jwtTokenVerifier(mockReq, mockRes, mockNext);
+
+      expect(mockReq.userId).toBe(42);
+      expect(mockNext).toHaveBeenCalledWith();
+    });
+
+    it("does not lock out a session whose createdAt is missing or unreadable", async () => {
+      mockGetSession.mockResolvedValueOnce({
+        user: { id: "better-uuid", business_user_id: 42 },
+        session: { createdAt: "not-a-date" },
+      });
+
+      const { jwtTokenVerifier } = await import("../../../../../../src/modules/auth/v1/signIn/jwtTokenVerifierMiddleware");
+      await jwtTokenVerifier(mockReq, mockRes, mockNext);
+
+      expect(mockReq.userId).toBe(42);
+      expect(mockNext).toHaveBeenCalledWith();
+    });
+  });
 });

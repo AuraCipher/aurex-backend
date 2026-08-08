@@ -1,6 +1,7 @@
 import { IncomingHttpHeaders } from "http";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../../../shared/auth/betterAuth";
+import { isSessionPastAbsoluteMaxAge } from "../../../shared/auth/sessionMaxAge";
 import { pool } from "../../../shared/db/pool";
 
 /**
@@ -31,6 +32,14 @@ export async function resolveEndUserJwt(
   const betterUserId = session?.user?.id;
   if (!betterUserId) {
     throw new Error("invalid or expired end-user token");
+  }
+
+  // The absolute session ceiling must hold HERE too, not just in jwtTokenVerifier:
+  // this is the one other path that turns a better-auth session into a business
+  // identity, so skipping it would let a session past the ceiling still mint
+  // capability tokens even though every normal route now rejects it.
+  if (isSessionPastAbsoluteMaxAge((session.session as { createdAt?: unknown } | undefined)?.createdAt)) {
+    throw new Error("end-user token has exceeded the absolute session lifetime");
   }
 
   // Prefer user.business_user_id (int users.id); else reverse lookup.

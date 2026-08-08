@@ -2,14 +2,41 @@ import app from "./src/app";
 import dotenv from "dotenv";
 import https from "https";
 import { config } from "./src/shared/config/config";
+import { assertProductionConfig } from "./src/shared/config/productionGate";
 import { testDatabaseConnection } from "./src/shared/db/pool"
 import { loadMtlsServerCerts, loadMtlsClientCert } from "./src/shared/mtls/certs";
+import { startOrphanCleanup } from "./src/shared/maintenance/cleanupScheduler";
+import { startNonceCleanup } from "./src/modules/service-auth/v1/serviceAuthService";
 dotenv.config();
 
 const startServer = async () => {
   try{
+    // Production readiness gate — runs FIRST, before the database is touched and
+    // long before any socket is opened, so an unsafe production configuration can
+    // never reach a listening state. No-op outside NODE_ENV=production.
+    // Caught locally (not by the outer handler) so the actionable banner prints
+    // on its own instead of buried under a stack trace.
+    try {
+      assertProductionConfig();
+    } catch (gateError) {
+      console.error(gateError instanceof Error ? gateError.message : gateError);
+      process.exit(1);
+    }
+
     await testDatabaseConnection();
     console.log("Database connection successful");
+
+    // Periodic maintenance sweeps. Both are started AFTER the connection check so
+    // the first tick can never race the pool.
+    // startNonceCleanup has existed since the service-auth phase but was never
+    // actually invoked from any entrypoint, so expired nonces accumulated
+    // indefinitely — it is wired here rather than duplicated.
+    startNonceCleanup();
+    startOrphanCleanup();
+    console.log(
+      `[cleanup] sweeps scheduled — nonces every ${config.nonce_cleanup_interval}ms, ` +
+        `orphaned auth rows every ${config.orphan_cleanup_interval}ms`
+    );
 
     const RESET = '\x1b[0m';
     const BOLD = '\x1b[1m';

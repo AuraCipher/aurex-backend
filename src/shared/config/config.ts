@@ -10,6 +10,41 @@ export const getRequiredEnv = (key: string): string => {
   return value;
 };
 
+/**
+ * Parse a positive integer env knob. NaN / non-positive values fall back to the
+ * default rather than silently disabling the feature that consumes them (a
+ * SESSION_ABSOLUTE_MAX_DAYS=abc would otherwise make the absolute ceiling a
+ * permanent no-op, and ORPHAN_RETENTION_HOURS=-5 would delete live rows).
+ */
+const positiveIntEnv = (key: string, fallback: number): number => {
+  const raw = process.env[key];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    console.warn(
+      `[config] ${key}="${raw}" is not a positive integer — using default ${fallback}`
+    );
+    return fallback;
+  }
+  return parsed;
+};
+
+/**
+ * Non-negative integer env knob (0 is a legitimate "no grace" value).
+ */
+const nonNegativeIntEnv = (key: string, fallback: number): number => {
+  const raw = process.env[key];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    console.warn(
+      `[config] ${key}="${raw}" is not a non-negative integer — using default ${fallback}`
+    );
+    return fallback;
+  }
+  return parsed;
+};
+
 const _config = {
   port: process.env.PORT || "9000",
   database_url: getRequiredEnv("DATABASE_URL"),
@@ -50,6 +85,34 @@ const _config = {
   audit_log_dir: process.env.AUDIT_LOG_DIR || "./logs/audit",
   cert_dir: process.env.CERT_DIR || "./certs",
   nonce_cleanup_interval: parseInt(process.env.NONCE_CLEANUP_INTERVAL_MS || "300000", 10),
+
+  // ── better-auth session lifetime (sliding window + absolute ceiling) ────────
+  // better-auth's own defaults (expiresIn 7d / updateAge 1d) were previously
+  // inherited implicitly. They are now EXPLICIT so the policy is reviewable, and
+  // an absolute ceiling is layered on top (better-auth has no native option for
+  // one), because a purely sliding window means a session touched at least once
+  // per idle-window lives forever — including a stolen one.
+  //
+  // session_ttl_seconds   — IDLE window. A session unused for this long dies.
+  // session_update_age_seconds — how often the idle window is actually pushed
+  //   forward (better-auth only rewrites `expiresAt` once per this interval, so
+  //   every authenticated request does not cost a session UPDATE).
+  // session_absolute_max_seconds — HARD ceiling measured from session creation.
+  //   Never extended by activity; enforced by jwtTokenVerifier and swept by the
+  //   orphan-cleanup scheduler. Re-authentication is mandatory past this point.
+  session_ttl_seconds: positiveIntEnv("SESSION_TTL_DAYS", 7) * 86400,
+  session_update_age_seconds: positiveIntEnv("SESSION_UPDATE_AGE_HOURS", 24) * 3600,
+  session_absolute_max_seconds: positiveIntEnv("SESSION_ABSOLUTE_MAX_DAYS", 30) * 86400,
+
+  // ── Orphaned-row TTL sweeps ─────────────────────────────────────────────────
+  // Lazy per-request expiry checks reject expired rows but never DELETE them, so
+  // abandoned registration_sessions / unconsumed OTPs and one-shot tokens grow
+  // forever. A periodic sweep (same setInterval shape as startNonceCleanup)
+  // reclaims them. The retention grace keeps a dead row around briefly so an
+  // in-flight request still gets its precise "expired" error code instead of a
+  // confusing "not found".
+  orphan_cleanup_interval: positiveIntEnv("ORPHAN_CLEANUP_INTERVAL_MS", 3600000),
+  orphan_retention_hours: nonNegativeIntEnv("ORPHAN_RETENTION_HOURS", 24),
   // RS256 key paths (required — service-auth fails loudly at startup if keys are missing)
   service_auth_private_key_path: process.env.SERVICE_AUTH_PRIVATE_KEY_PATH || "./certs/service-auth-private.pem",
   service_auth_public_key_path: process.env.SERVICE_AUTH_PUBLIC_KEY_PATH || "./certs/service-auth-public.pem",

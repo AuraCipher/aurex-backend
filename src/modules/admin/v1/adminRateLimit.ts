@@ -1,6 +1,6 @@
 import rateLimit from "express-rate-limit";
 import type { Request } from "express";
-import { clientIp } from "../../../shared/device/requestIp";
+import { clientIpKey } from "../../../shared/device/rateLimitKey";
 
 /**
  * L7: per-IP limiter for EVERY admin route (mounted on the admin router AFTER
@@ -18,7 +18,7 @@ import { clientIp } from "../../../shared/device/requestIp";
 export const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many admin requests. Please try again after 15 minutes.",
@@ -39,7 +39,7 @@ export const adminLimiter = rateLimit({
 export const adminStepUpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many admin step-up attempts. Please try again after 15 minutes.",

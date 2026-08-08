@@ -85,8 +85,8 @@ const requestRecovery = async (
     const rawIdentifier =
       typeof req.body.identifier === "string" ? req.body.identifier : "";
     // An @-bearing identifier is an email (trim + lowercase to match storage);
-    // otherwise treat it as a username verbatim (usernames are not lowercased
-    // at registration). Mirrors the login lookup `WHERE email = $1 OR username = $1`.
+    // otherwise treat it as a username, which is trimmed but keeps its case —
+    // the SQL below compares it case-insensitively. Mirrors the login lookup.
     const lookup = rawIdentifier.includes("@")
       ? normalizeLookupIdentifier(rawIdentifier)
       : rawIdentifier.trim();
@@ -99,7 +99,7 @@ const requestRecovery = async (
     }>(
       `SELECT id, email, is_verified, forced_password_reset
          FROM users
-        WHERE email = $1 OR username = $1
+        WHERE email = $1 OR LOWER(username) = LOWER($1)
         LIMIT 1`,
       [lookup]
     );

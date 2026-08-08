@@ -150,7 +150,7 @@ describe("modules/auth/v1/recoveryController", () => {
       await controller.requestRecovery(mockReq, mockRes, mockNext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        expect.stringContaining("WHERE email = $1 OR username = $1"),
+        expect.stringContaining("WHERE email = $1 OR LOWER(username) = LOWER($1)"),
         ["victim@test.com"]
       );
     });

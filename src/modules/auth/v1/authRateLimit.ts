@@ -1,7 +1,7 @@
 import rateLimit from "express-rate-limit";
 import type { Request } from "express";
 import { config } from "../../../shared/config/config";
-import { clientIp } from "../../../shared/device/requestIp";
+import { clientIpKey } from "../../../shared/device/rateLimitKey";
 
 /**
  * Per-IP limiter for the login/step-up endpoints. Keys on the SAME proxy-aware
@@ -12,7 +12,7 @@ import { clientIp } from "../../../shared/device/requestIp";
 export const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many login attempts. Please try again after 15 minutes.",
@@ -48,7 +48,7 @@ export const accountLoginLimiter = rateLimit({
   keyGenerator: (req: Request) => {
     const raw = (req.body as { identifier?: unknown } | undefined)?.identifier;
     const identifier = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-    return `account:${identifier || clientIp(req)}`;
+    return `account:${identifier || clientIpKey(req)}`;
   },
   message: {
     success: false,
@@ -67,7 +67,7 @@ export const accountLoginLimiter = rateLimit({
 export const recoverLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 10,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many password-recovery requests. Please try again after 1 hour.",
@@ -90,7 +90,7 @@ export const recoverAccountLimiter = rateLimit({
   keyGenerator: (req: Request) => {
     const raw = (req.body as { identifier?: unknown } | undefined)?.identifier;
     const identifier = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-    return `recover-account:${identifier || clientIp(req)}`;
+    return `recover-account:${identifier || clientIpKey(req)}`;
   },
   message: {
     success: false,
@@ -108,7 +108,7 @@ export const recoverAccountLimiter = rateLimit({
 export const recoverValidateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 60,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many recovery-token checks. Please try again after 15 minutes.",
@@ -125,7 +125,7 @@ export const recoverValidateLimiter = rateLimit({
 export const recoverConsumeLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many password-reset attempts. Please try again after 1 hour.",
@@ -134,12 +134,22 @@ export const recoverConsumeLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/**
+ * Per-IP limiter for registration session creation. Keys on the proxy-aware
+ * clientIp like every other limiter in this file — the express-rate-limit
+ * default req.ip resolves to the socket peer (Express `trust proxy` is left at
+ * its default false), which behind a reverse proxy is the PROXY's address for
+ * every user. That collapses the whole fleet into ONE bucket of
+ * `register_rate_limit_max` (default 3/hour), so a single bad actor could block
+ * registration for everybody.
+ */
 export const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   // Phase B: this limiter now gates SESSION CREATION (step 1) only, not the
   // whole sequence. Later steps are protected by registration-session existence
   // + the OTP attempt/cooldown limits, so a long happy-path flow is not punished.
   max: config.register_rate_limit_max,
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many accounts created. Please try again after 1 hour.",
@@ -159,7 +169,7 @@ export const registerLimiter = rateLimit({
 export const phoneStepLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 10,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many phone verification attempts. Please try again after 1 hour.",
@@ -185,7 +195,7 @@ export const phoneNumberLimiter = rateLimit({
   keyGenerator: (req: Request) => {
     const raw = (req.body as { phone_number?: unknown } | undefined)?.phone_number;
     const phone = typeof raw === "string" ? raw.trim().replace(/[\s\-()]/g, "") : "";
-    return `ph:${phone || clientIp(req)}`;
+    return `ph:${phone || clientIpKey(req)}`;
   },
   message: {
     success: false,
@@ -206,7 +216,7 @@ export const phoneNumberLimiter = rateLimit({
 export const alertConfirmLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
-  keyGenerator: (req: Request) => clientIp(req),
+  keyGenerator: (req: Request) => clientIpKey(req),
   message: {
     success: false,
     message: "Too many security-alert confirmations. Please try again after 1 hour.",

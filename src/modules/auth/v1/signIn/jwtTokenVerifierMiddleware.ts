@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../../../../shared/auth/betterAuth";
+import { isSessionPastAbsoluteMaxAge } from "../../../../shared/auth/sessionMaxAge";
 import { pool } from "../../../../shared/db/pool";
 
 interface AuthRow {
@@ -40,6 +41,17 @@ const jwtTokenVerifier = async (
     const betterUserId = session?.user?.id;
     if (!betterUserId) {
       return next(createHttpError(401, "Invalid or expired token."));
+    }
+
+    // Absolute ceiling — the sliding window alone would let an actively used (or
+    // stolen) session live forever. The row is reclaimed by the orphan-cleanup
+    // sweep, keeping this read path free of writes.
+    if (isSessionPastAbsoluteMaxAge((session.session as { createdAt?: unknown } | undefined)?.createdAt)) {
+      return next(
+        createHttpError(401, "Session expired. Please sign in again.", {
+          code: "session_max_age_exceeded",
+        })
+      );
     }
 
     // Prefer user.business_user_id (int users.id) when populated, else reverse

@@ -185,14 +185,18 @@ export async function saveProfile(
   }
 ): Promise<void> {
   // Username must be globally unique across users, and not claimed by another
-  // in-progress registration that will finalize later.
+  // in-progress registration that will finalize later. Both checks are
+  // CASE-INSENSITIVE so `JohnDoe` cannot be registered alongside `johndoe`;
+  // they are backed by the functional indexes from migration 038
+  // (users_username_lower_key is UNIQUE, so the database enforces this even if
+  // two finalize calls race past these pre-checks).
   const taken = await pool.query<{ id: number }>(
-    `SELECT id FROM users WHERE username = $1`,
+    `SELECT id FROM users WHERE LOWER(username) = LOWER($1)`,
     [profile.username]
   );
   const pending = await pool.query<{ id: string }>(
     `SELECT id FROM registration_sessions
-      WHERE username = $1 AND id <> $2 AND status = 'active'`,
+      WHERE LOWER(username) = LOWER($1) AND id <> $2 AND status = 'active'`,
     [profile.username, sessionId]
   );
   if (taken.rows.length > 0 || pending.rows.length > 0) {

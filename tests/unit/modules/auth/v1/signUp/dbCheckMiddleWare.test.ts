@@ -70,15 +70,29 @@ describe("modules/auth/v1/signUp/dbCheckMiddleWare", () => {
     expect(mockNext).toHaveBeenCalledWith(dbError);
   });
 
-  it("queries both email and username in single query", async () => {
+  it("queries both email and case-insensitive username in single query", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [] });
 
     const { checkUserUnique } = await import("../../../../../../src/modules/auth/v1/signUp/dbCheckMiddleWare");
     await checkUserUnique(mockReq, mockRes, mockNext);
 
     expect(mockQuery).toHaveBeenCalledWith(
-      expect.stringContaining("WHERE email = $1 OR username = $2"),
+      expect.stringContaining("WHERE email = $1 OR LOWER(username) = LOWER($2)"),
       ["test@example.com", "testuser"]
     );
+  });
+
+  it("reports a 409 when the stored username differs only in case", async () => {
+    mockReq.body = { email: "new@example.com", username: "TestUser" };
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ email: "other@example.com", username: "testuser" }],
+    });
+
+    const { checkUserUnique } = await import("../../../../../../src/modules/auth/v1/signUp/dbCheckMiddleWare");
+    await checkUserUnique(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(409);
+    expect(error.message).toContain("Username already taken");
   });
 });

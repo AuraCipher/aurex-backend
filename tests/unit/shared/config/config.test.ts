@@ -97,5 +97,23 @@ describe("shared/config/config", () => {
       expect(config.recovery_ttl_minutes).toBe(45);
     });
 
+    it("session lifetime is explicit: 7d sliding window, refreshed at most daily", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.session_ttl_seconds).toBe(7 * 86400);
+      expect(config.session_update_age_seconds).toBe(24 * 3600);
+    });
+
+    it("session absolute ceiling defaults to 30d and exceeds the sliding window", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.session_absolute_max_seconds).toBe(30 * 86400);
+      expect(config.session_absolute_max_seconds).toBeGreaterThan(config.session_ttl_seconds);
+    });
+
+    it("orphan cleanup defaults to hourly with a 24h retention grace", async () => {
+      const { config } = await import("../../../../src/shared/config/config");
+      expect(config.orphan_cleanup_interval).toBe(3600000);
+      expect(config.orphan_retention_hours).toBe(24);
+    });
+
   });
 });
