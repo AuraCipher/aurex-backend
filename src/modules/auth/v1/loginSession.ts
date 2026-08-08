@@ -3,6 +3,10 @@ import { pool } from "../../../shared/db/pool";
 import { auth } from "../../../shared/auth/betterAuth";
 import { pairBetterAuthUser } from "../../../shared/auth/pairBetterAuthUser";
 import createHttpError from "http-errors";
+import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
+import { clientIp } from "../../../shared/device/requestIp";
+import { lookupGeo } from "../../../shared/device/geoService";
+import { linkSessionToDevice } from "../../../shared/device/trustedDeviceService";
 
 /** Business-system-of-record user row used by the login/step-up controllers. */
 export interface UserRow {
@@ -66,7 +70,10 @@ export async function mintSession(
   }
 
   // Authenticate via better-auth (uses our bcrypt verify hook).
-  let data: { token?: string | null };
+  // `session` is optional-chained: better-auth ≥1.6 returns { token, user }
+  // only, newer releases may surface { session }. The raw token alone is the
+  // PK-safe sessions lookup key (see linkSessionToDevice).
+  let data: { token?: string | null; session?: { id?: string } };
   try {
     data = await auth.api.signInEmail({
       body: { email: user.email, password: req.body.password as string },
@@ -81,6 +88,35 @@ export async function mintSession(
   const token = data.token;
   if (!token) {
     return next(createHttpError(401, "Invalid email, username, or password"));
+  }
+
+  // Mint-time device→session linkage (M4). BEST-EFFORT: a failure here NEVER
+  // blocks the 200 just minted — the helper swallows its own errors and this
+  // try/catch adds a second net (mockable rejection in tests). Without a
+  // recorded link, revoking this device cannot kill this session — degraded,
+  // not fatal.
+  try {
+    const sessionId = data.session?.id;
+    const sessionKey = sessionId ?? token;
+    if (sessionKey) {
+      // The issuing request's ip/geo are captured here — even though the login
+      // controllers also compute them — so this helper is self-contained and
+      // works for BOTH flows (known-device login AND step-up verify).
+      const ip = clientIp(req);
+      await linkSessionToDevice(
+        user.id,
+        computeDeviceFingerprint(req.headers),
+        ip,
+        await lookupGeo(ip),
+        sessionKey
+      );
+    }
+  } catch (error) {
+    console.error(
+      `[device-memory] mint-time device→session linkage failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
   }
 
   if (!user.first_login_completed) {

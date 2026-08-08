@@ -15,6 +15,7 @@ const mockFindTrustedDevice = vi.fn();
 const mockUpsertTrustedDevice = vi.fn();
 const mockFindTravelReference = vi.fn();
 const mockIssueLoginAlert = vi.fn();
+const mockLinkSessionToDevice = vi.fn();
 const mockComputeFingerprint = vi.fn();
 const mockClientIp = vi.fn();
 const mockLookupGeo = vi.fn();
@@ -55,6 +56,7 @@ vi.mock("../../../../../src/shared/device/trustedDeviceService", () => ({
   upsertTrustedDevice: mockUpsertTrustedDevice,
   findTravelReference: mockFindTravelReference,
   issueLoginAlert: mockIssueLoginAlert,
+  linkSessionToDevice: mockLinkSessionToDevice,
   listDevices: vi.fn(),
   revokeDevice: vi.fn(),
   getAlertToken: vi.fn(),
@@ -127,6 +129,7 @@ describe("modules/auth/v1/loginController", () => {
       expiresIn: 600,
     });
     mockIssueLoginAlert.mockResolvedValue("raw-alert-token");
+    mockLinkSessionToDevice.mockResolvedValue(undefined);
     mockSendOtp.mockResolvedValue(undefined);
     mockSendNotificationEmail.mockResolvedValue(undefined);
     mockSignInEmail.mockResolvedValue({ token: "better-auth-token", user: {} });
@@ -325,6 +328,15 @@ describe("modules/auth/v1/loginController", () => {
     expect(mockUpsertTrustedDevice).toHaveBeenCalled();
     expect(mockIssueLoginStepUp).not.toHaveBeenCalled();
     expect(mockRes.status).toHaveBeenCalledWith(200);
+    // M4: the minted session is linked to this device via the RAW session token
+    // (no data.session in the mock signInEmail response, so token is the key).
+    expect(mockLinkSessionToDevice).toHaveBeenCalledWith(
+      1,
+      "fp-abc",
+      "127.0.0.1",
+      expect.any(Object),
+      "better-auth-token"
+    );
   });
 
   it("revoked device → treated as UNKNOWN → 202 step-up required, NO session", async () => {
@@ -397,5 +409,25 @@ describe("modules/auth/v1/loginController", () => {
     expect(mockSignInEmail).toHaveBeenCalled();
     expect(mockRes.status).toHaveBeenCalledWith(200);
     expect(mockSendNotificationEmail).toHaveBeenCalled();
+  });
+
+  it("a mint-time device→session linkage failure NEVER blocks the 200 (best-effort)", async () => {
+    const user = pairedUser({ first_login_completed: true });
+    mockQuery.mockResolvedValueOnce({ rows: [user] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
+    mockLinkSessionToDevice.mockRejectedValueOnce(new Error("linkage boom"));
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    // The session was still minted and the 200 still flushed.
+    expect(mockSignInEmail).toHaveBeenCalled();
+    expect(mockLinkSessionToDevice).toHaveBeenCalled();
+    expect(mockRes.status).toHaveBeenCalledWith(200);
+    expect(mockRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true, token: "better-auth-token" })
+    );
+    expect(mockNext).not.toHaveBeenCalled();
   });
 });

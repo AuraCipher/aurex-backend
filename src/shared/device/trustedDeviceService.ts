@@ -5,12 +5,16 @@ import { GeoLookup } from "./geoService";
 
 /**
  * Persistence for the device/location memory layer (`trusted_devices` +
- * `login_alert_tokens`).
+ * `login_alert_tokens` + `device_session_links`).
  *
  * One `trusted_devices` row per (user, device_fingerprint). Trust is granted
  * only after a step-up OTP is verified or the emailed trust-link is opened; a
  * revoked row is KEPT (trust_status='revoked') so impossible-travel history
  * survives device revocation.
+ *
+ * `device_session_links` (migration 035) records which better-auth session was
+ * minted on which trusted device, so revoking a device can kill EXACTLY its own
+ * sessions (revokeDevice) instead of leaving them alive for the 7-day TTL.
  *
  * Alert tokens are single-use random strings; only the sha256 hash is stored.
  */
@@ -132,20 +136,122 @@ export async function listDevices(userId: number): Promise<DeviceListItem[]> {
 }
 
 /**
- * Revoke a device (soft — keeps the row for travel history). Returns false when
- * the row doesn't belong to this user or doesn't exist.
+ * Record, at mint time, that a better-auth session was created on a trusted
+ * device. Best-effort BY DESIGN: a linkage failure must never block the 200 that
+ * just minted the session, so every step is guarded and errors are logged (not
+ * thrown). Reflects the "wasn't me" alert pattern (revoke sessions that
+ * belong to a device) but recorded from the sign-in side.
+ *
+ * Pipeline:
+ *  1. upsert the trusted_devices row (reuses the same UPSERT as the login
+ *     bookkeeping; idempotent).
+ *  2. resolve the trusted row back to its numeric id (findTrustedDevice).
+ *  3. resolve the better-auth session id from the raw session token —
+ *     `sessions.token` is stored RAW (better-auth generateId, migration 029) and
+ *     UNIQUE, so it is the exact PK-safe lookup key; we deliberately DO NOT hash
+ *     here (mintSession passes either `data.session.id` when the runtime exposes
+ *     it, or `data.token` otherwise).
+ *  4. INSERT the link idempotently (a device may mint several concurrent
+ *     sessions; UNIQUE(trusted_device_id, session_id) swallows repeats via
+ *     ON CONFLICT DO NOTHING).
+ */
+export async function linkSessionToDevice(
+  userId: number,
+  fp: string,
+  ip: string,
+  geo: GeoLookup,
+  sessionKey: string
+): Promise<boolean> {
+  try {
+    // Resolve the session id FIRST and short-circuit when there is none — this
+    // is the cheap guard that makes the whole helper a silent no-op (never a
+    // throw or error log) when the pool returns no row, e.g. a better-auth
+    // runtime that doesn't surface `data.session` and a token that no longer
+    // maps to a live session.
+    const sessionLookup = await pool.query<{ id: string }>(
+      `SELECT id FROM sessions
+        WHERE id = $1 OR token = $1
+        LIMIT 1`,
+      [sessionKey]
+    );
+    const sessionId = sessionLookup?.rows?.[0]?.id;
+    if (!sessionId) return false;
+
+    // Trust the device so the link never references a row that doesn't exist
+    // yet (FK on trusted_devices.id checked at INSERT time below).
+    await upsertTrustedDevice(userId, fp, ip, geo);
+    const device = await findTrustedDevice(userId, fp);
+    if (!device) return false;
+
+    // Idempotent: ON CONFLICT DO NOTHING makes both the first mint and any
+    // re-mint (retry / repeat request) safe.
+    await pool.query(
+      `INSERT INTO device_session_links (trusted_device_id, session_id)
+       VALUES ($1, $2)
+       ON CONFLICT DO NOTHING`,
+      [device.id, sessionId]
+    );
+    return true;
+  } catch (error) {
+    console.error(
+      `[device-memory] device→session linkage failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+    return false;
+  }
+}
+
+/**
+ * Revoke a device (soft — keeps the row for revocation/travel history) and, in
+ * the SAME transaction, delete every better-auth session that was minted ON that
+ * device. Closes the M4 gap: previously a revoked device's sessions kept working
+ * up to the 7-day TTL with no way to kill them.
+ *
+ * Mirrors `processWasNotMeAlert` (see above) but scoped per device instead of
+ * per account: the sessions DELETE only touches rows whose `device_session_links`
+ * row points at THIS device, so revoking device B never signs out device A.
+ * Returns false when the row doesn't belong to this user or doesn't exist
+ * (nothing is deleted in that case).
  */
 export async function revokeDevice(
   userId: number,
   deviceId: number
 ): Promise<boolean> {
-  const result = await pool.query(
-    `UPDATE trusted_devices
-        SET trust_status = 'revoked', is_current = FALSE
-      WHERE id = $1 AND user_id = $2`,
-    [deviceId, userId]
-  );
-  return (result.rowCount ?? 0) > 0;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Ownership guard: user_id = $2. A non-owner (or unknown) id → rowCount 0 →
+    // ROLLBACK + false; NO sessions are ever deleted for a foreign device.
+    const update = await client.query(
+      `UPDATE trusted_devices
+          SET trust_status = 'revoked', is_current = FALSE
+        WHERE id = $1 AND user_id = $2`,
+      [deviceId, userId]
+    );
+    if ((update.rowCount ?? 0) === 0) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+    // ONLY this device's sessions: the subquery is scoped to trusted_device_id
+    // = $1, so device B's revoke can never reach a session minted on device A
+    // (A's sessions link to A). The link rows themselves cascade away when the
+    // session rows are deleted (FK ON DELETE CASCADE).
+    await client.query(
+      `DELETE FROM sessions
+        WHERE id IN (
+          SELECT session_id FROM device_session_links WHERE trusted_device_id = $1
+        )`,
+      [deviceId]
+    );
+    await client.query("COMMIT");
+    return true;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /**

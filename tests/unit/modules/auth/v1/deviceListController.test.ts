@@ -65,22 +65,36 @@ describe("modules/auth/v1/deviceListController", () => {
     expect(mres.json).toHaveBeenCalledWith({ success: true, devices: [TRUSTED_DEVICE] });
   });
 
-  it("deleteDeviceController revokes and returns 200", async () => {
-    mockQuery.mockResolvedValueOnce({ rowCount: 1 });
+  it("deleteDeviceController revokes the device AND deletes its linked sessions in one transaction (M4)", async () => {
+    // Default rowCount 1 carries the UPDATE through to DELETE + COMMIT.
+    const txQuery = vi.fn().mockResolvedValue({ rowCount: 1 });
+    mockConnect.mockResolvedValue({ query: txQuery, release: vi.fn() });
     const mres = createMockRes();
     const { deleteDeviceController } = await import(
       "../../../../../src/modules/auth/v1/deviceListController"
     );
     await deleteDeviceController(createMockReq({ userId: 1, params: { id: "5" } }), mres, mockNext);
     expect(mres.json).toHaveBeenCalledWith({ success: true });
-    expect(mockQuery).toHaveBeenCalledWith(
+
+    // Atomic: BEGIN → ownership-guarded soft revoke → device-scoped sessions
+    // DELETE → COMMIT. Old non-transactional behavior is gone.
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(txQuery).toHaveBeenCalledWith("BEGIN");
+    expect(txQuery).toHaveBeenCalledWith(
       expect.stringContaining("trust_status = 'revoked'"),
       [5, 1]
     );
+    expect(txQuery).toHaveBeenCalledWith(
+      expect.stringContaining("DELETE FROM sessions"),
+      [5]
+    );
+    expect(txQuery).toHaveBeenCalledWith("COMMIT");
+    expect(txQuery).not.toHaveBeenCalledWith("ROLLBACK");
   });
 
-  it("deleteDeviceController → 404 device_not_found for someone else's device", async () => {
-    mockQuery.mockResolvedValueOnce({ rowCount: 0 });
+  it("deleteDeviceController → 404 device_not_found for someone else's device (transaction rolls back)", async () => {
+    const txQuery = vi.fn().mockResolvedValue({ rowCount: 0 }); // UPDATE matched no row
+    mockConnect.mockResolvedValue({ query: txQuery, release: vi.fn() });
     const mres = createMockRes();
     const { deleteDeviceController } = await import(
       "../../../../../src/modules/auth/v1/deviceListController"
@@ -89,6 +103,13 @@ describe("modules/auth/v1/deviceListController", () => {
     const error = mockNext.mock.calls[0][0];
     expect(error.statusCode).toBe(404);
     expect(error.code).toBe("device_not_found");
+    // No owner row → ROLLBACK, and crucially NO session DELETE was attempted.
+    expect(txQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(txQuery).not.toHaveBeenCalledWith("COMMIT");
+    const sessionDelete = txQuery.mock.calls.find(
+      (c: unknown[]) => typeof c[0] === "string" && c[0].includes("DELETE FROM sessions")
+    );
+    expect(sessionDelete).toBeUndefined();
   });
 
   it("alertWasNotMe revokes all sessions, revokes the device, locks the account, and consumes the token", async () => {
