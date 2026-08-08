@@ -453,4 +453,47 @@ describe("modules/auth/v1/registrationSessionController", () => {
     expect(error.code).toBe("phone_taken");
     expect(error.message).toBe("That phone number is already in use");
   });
+
+  it("getRegistrationStatus returns resumability state WITHOUT the email (L2 privacy trim)", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [sessionRow()] });
+
+    const { getRegistrationStatus } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mres = mockRes();
+    const mnext = createMockNext();
+    await getRegistrationStatus(
+      createMockReq({ query: { registration_session_id: SESSION_ID } }),
+      mres,
+      mnext
+    );
+
+    const payload = mres.json.mock.calls[0][0];
+    expect(payload.success).toBe(true);
+    // The session id alone must not disclose the registration email to anyone
+    // who holds (or leaks) it — the client already submitted the email at step 1.
+    expect(payload.data).toEqual({
+      registration_session_id: SESSION_ID,
+      email_verified: true,
+      phone_verified: true,
+      current_step: 7,
+      expires_at: new Date("2099-01-01T00:00:00Z"),
+    });
+    expect("email" in payload.data).toBe(false);
+    expect(mnext).not.toHaveBeenCalled();
+  });
+
+  it("getRegistrationStatus → 400 registration_session_not_found when the id is missing", async () => {
+    const { getRegistrationStatus } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mres = mockRes();
+    const mnext = createMockNext();
+    await getRegistrationStatus(createMockReq({ query: {} }), mres, mnext);
+
+    const error = mnext.mock.calls[0][0];
+    expect(error.statusCode).toBe(400);
+    expect(error.code).toBe("registration_session_not_found");
+    expect(mres.json).not.toHaveBeenCalled();
+  });
 });

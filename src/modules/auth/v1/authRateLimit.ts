@@ -147,3 +147,70 @@ export const registerLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+/**
+ * Per-IP limiter for POST /register/phone (10/hr). Every accepted call triggers
+ * a REAL SMS (one send at a time when Twilio goes live), so the per-IP budget
+ * caps how many sends any one origin can force per hour regardless of how many
+ * registration sessions / phone numbers it sprays. Deliberately does NOT set
+ * skipSuccessfulRequests: every 200 the handler issues is one consumed SMS, so
+ * ALL requests count (a send must be throttled, not rewarded).
+ */
+export const phoneStepLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req: Request) => clientIp(req),
+  message: {
+    success: false,
+    message: "Too many phone verification attempts. Please try again after 1 hour.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Per-NUMBER limiter for POST /register/phone (3/hr), additive to
+ * phoneStepLimiter. Stops an attacker rotating source IPs from SMS-bombing one
+ * specific victim phone number. The key normalizes the raw body EXACTLY like
+ * registrationSessionService.normalizePhone (the value that is saved to the
+ * session AND receives the SMS), so `+1 555-123-4567`, `+15551234567` and
+ * `+1(555)1234567` all share one bucket. A body without a usable phone_number
+ * falls back to the per-IP bucket (junk bodies are rejected by the validator
+ * anyway, and this limiter runs BEFORE the validator, so a fallback key can
+ * never unlock an SMS send).
+ */
+export const phoneNumberLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  keyGenerator: (req: Request) => {
+    const raw = (req.body as { phone_number?: unknown } | undefined)?.phone_number;
+    const phone = typeof raw === "string" ? raw.trim().replace(/[\s\-()]/g, "") : "";
+    return `ph:${phone || clientIp(req)}`;
+  },
+  message: {
+    success: false,
+    message: "Too many SMS verification requests for this number. Please try again after 1 hour.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Per-IP limiter for POST /login/alert/confirm (5/hr). The revoke-all security
+ * action is rare but high-stakes (kills every session + forces a password
+ * reset), so a small budget is plenty for a legit owner while capping replay
+ * attempts from a stolen link. Keep it SEPARATE from loginLimiter: a 5/15min
+ * login bucket would couple the two traffic classes and the 15-min window does
+ * not fit a 30-min-TTL email link.
+ */
+export const alertConfirmLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req: Request) => clientIp(req),
+  message: {
+    success: false,
+    message: "Too many security-alert confirmations. Please try again after 1 hour.",
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});

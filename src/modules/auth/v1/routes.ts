@@ -4,6 +4,9 @@ import {
   loginLimiter,
   accountLoginLimiter,
   registerLimiter,
+  phoneStepLimiter,
+  phoneNumberLimiter,
+  alertConfirmLimiter,
   recoverLimiter,
   recoverAccountLimiter,
   recoverValidateLimiter,
@@ -45,7 +48,8 @@ import { verifyStepUp, resendStepUp } from "./stepUpController";
 import {
   listDevicesController,
   deleteDeviceController,
-  alertWasNotMeController,
+  validateAlert,
+  confirmAlert,
 } from "./deviceListController";
 import {
   stepUpVerifyValidator,
@@ -90,9 +94,16 @@ authRouter.post(
 
 // GET /login/alert?token=...&device=... — OPEN: "this wasn't me" link emailed
 // on a new-device / new-location sign-in. The token itself is the bearer
-// credential (no session exists, so no JWT guard). Verifying revokes every
-// session + locks the account for a forced password reset.
-authRouter.get("/login/alert", alertWasNotMeController);
+// credential (no session exists, so no JWT guard). SIDE-EFFECT-FREE: validates
+// the token (found, unconsumed, unexpired, device-bound) and returns
+// requires_confirmation — the destructive revoke-all is NOT performed here.
+// The raw token is never in a state-changing URL; the confirm action is a
+// separate POST that moves the token into the request body.
+authRouter.get("/login/alert", validateAlert);
+// POST /login/alert/confirm — { token, device }: the same validation, then the
+// revoke-all (all sessions + device + forced password reset + consume) under
+// alertConfirmLimiter. Token is a request-body value, never a URL.
+authRouter.post("/login/alert/confirm", alertConfirmLimiter, confirmAlert);
 
 // GET /devices — list the current user's trusted devices (privacy-safe fields).
 authRouter.get("/devices", jwtTokenVerifier, listDevicesController);
@@ -128,8 +139,18 @@ authRouter.post("/register/profile", profileValidator(), validateRequest, ageGat
 // Step 4 — Password (strength in validator; breach-list check here).
 authRouter.post("/register/password", passwordValidator(), validateRequest, breachedPasswordCheck, passwordStep);
 
-// Step 5 — Phone entry + phone OTP verify/resend.
-authRouter.post("/register/phone", phoneValidator(), validateRequest, phoneStep);
+// Step 5 — Phone entry + phone OTP verify/resend. Each accepted call sends a
+// REAL SMS, so the two limiters gate it BEFORE the validator/handler: per-IP
+// (10/hr, caps one origin's SMS spend) + per-number (3/hr, stops rotating-IP
+// SMS-bombing of one victim number). A 429 always lands before any send.
+authRouter.post(
+  "/register/phone",
+  phoneStepLimiter,
+  phoneNumberLimiter,
+  phoneValidator(),
+  validateRequest,
+  phoneStep
+);
 authRouter.post("/register/verify-phone", verifyPhoneValidator(), validateRequest, verifyPhoneStep);
 authRouter.post("/register/resend-phone-otp", sessionOnlyValidator(), validateRequest, resendPhoneOtpStep);
 

@@ -313,11 +313,13 @@ const getRegistrationStatus = async (
     }
     const session = await getActiveSession(id);
 
+    // The registration email is intentionally trimmed from this response — the
+    // client already submitted it at step 1, and the session id should not
+    // disclose more to anyone who holds or leaks it.
     res.status(200).json({
       success: true,
       data: {
         registration_session_id: session.id,
-        email: session.email,
         email_verified: session.email_verified,
         phone_verified: session.phone_verified,
         current_step: session.current_step,
