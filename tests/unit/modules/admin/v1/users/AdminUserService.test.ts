@@ -23,7 +23,18 @@ describe("modules/admin/v1/users/AdminUserService", () => {
     const service = await import("../../../../../../src/modules/admin/v1/users/AdminUserService");
     const result = await service.getAllUsersData(10);
     expect(result).toHaveLength(1);
-    expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining("SELECT * FROM users"), [10]);
+    // L4: explicit keep-column list, and NO excluded credential columns.
+    const [sql, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("FROM users");
+    expect(sql).toContain("is_phone_verified");
+    expect(sql).toContain("forced_password_reset");
+    expect(sql).not.toContain("SELECT *");
+    expect(sql).not.toContain("password_hash");
+    expect(sql).not.toContain("voice_passphrase");
+    expect(sql).not.toContain("voice_embedding_bytes");
+    expect(sql).not.toContain("voice_calibration_embedding_bytes");
+    expect(sql).not.toContain("better_auth_user_id");
+    expect(params).toEqual([10]);
   });
 
   it("getUsers returns paginated results with search", async () => {

@@ -1,37 +1,77 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import * as AdminUserController from "./users/AdminUserController";
 import * as AdminChatController from "./chats/AdminChatController";
 import * as AdminVaultController from "./vaults/AdminVaultController";
 import * as AdminNoteController from "./notes/AdminNoteController";
 import * as AdminTelemetryController from "./telemetry/AdminTelemetryController";
+import * as AdminStepUpController from "./stepUp/AdminStepUpController";
 import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
 import { isAdmin } from "../../../middlewares/isAdminMiddleware";
+import { adminLimiter, adminStepUpLimiter } from "./adminRateLimit";
+import { requireAdminStepUp } from "./stepUp/requireAdminStepUp";
 
 const adminRouter = Router();
 
+/**
+ * L7 + L9 middleware sandwiches (kept as per-route inline arrays so the
+ * integration test's `route.stack` introspection — handlers[0] jwt,
+ * handlers[1] isAdmin — stays stable):
+ *  - adminAuth:      jwtTokenVerifier + isAdmin + adminLimiter   (EVERY admin route)
+ *  - adminData:      adminAuth + requireAdminStepUp              (every DATA route)
+ *  - step-up routes: adminAuth + adminStepUpLimiter              (mint the marker,
+ *                    so they must NOT require it)
+ *
+ * L9 justification: admin login is a normal JWT; requireAdminStepUp binds the
+ * 2FA to the CURRENT better-auth session (admin_step_ups.session_id), so a
+ * freshly-completed step-up is valid only for that session + TTL, and a stolen
+ * JWT without a marker cannot call ANY admin data route (including writes like
+ * /users/:id/unlock).
+ */
+const adminAuth: RequestHandler[] = [jwtTokenVerifier, isAdmin, adminLimiter];
+const adminData: RequestHandler[] = [...adminAuth, requireAdminStepUp];
+
 // Admin stats
-adminRouter.get("/stats", jwtTokenVerifier, isAdmin, AdminTelemetryController.getStats);
-adminRouter.get("/telemetry", jwtTokenVerifier, isAdmin, AdminTelemetryController.getTelemetry);
+adminRouter.get("/stats", ...adminData, AdminTelemetryController.getStats);
+adminRouter.get("/telemetry", ...adminData, AdminTelemetryController.getTelemetry);
 
 // User Management
-adminRouter.get("/users", jwtTokenVerifier, isAdmin, AdminUserController.getUsers);
-adminRouter.get("/users/:id", jwtTokenVerifier, isAdmin, AdminUserController.getUserDetail);
-// Support/manual unlock for a forced_password_reset account lock. Same admin
-// gate as every admin route (jwtTokenVerifier + isAdmin); first admin WRITE
-// route — method differs from GET /users/:id so ordering is safe.
-adminRouter.post("/users/:id/unlock", jwtTokenVerifier, isAdmin, AdminUserController.unlockUser);
+adminRouter.get("/users", ...adminData, AdminUserController.getUsers);
+adminRouter.get("/users/:id", ...adminData, AdminUserController.getUserDetail);
+// Support/manual unlock for a forced_password_reset account lock. First admin
+// WRITE route — also gated by the step-up (a stolen JWT must not unlock
+// accounts); method differs from GET /users/:id so ordering is safe.
+adminRouter.post("/users/:id/unlock", ...adminData, AdminUserController.unlockUser);
 
 // Analytics
-adminRouter.get("/analytics/registrations", jwtTokenVerifier, isAdmin, AdminTelemetryController.getRegistrationAnalytics);
-adminRouter.get("/analytics/voice-verification", jwtTokenVerifier, isAdmin, AdminTelemetryController.getVoiceVerificationAnalytics);
-adminRouter.get("/analytics/notes", jwtTokenVerifier, isAdmin, AdminNoteController.getNotesAnalytics);
-adminRouter.get("/analytics/vault", jwtTokenVerifier, isAdmin, AdminVaultController.getVaultAnalytics);
+adminRouter.get("/analytics/registrations", ...adminData, AdminTelemetryController.getRegistrationAnalytics);
+adminRouter.get("/analytics/voice-verification", ...adminData, AdminTelemetryController.getVoiceVerificationAnalytics);
+adminRouter.get("/analytics/notes", ...adminData, AdminNoteController.getNotesAnalytics);
+adminRouter.get("/analytics/vault", ...adminData, AdminVaultController.getVaultAnalytics);
 
 // Data Endpoints
-adminRouter.get("/data/users", jwtTokenVerifier, isAdmin, AdminUserController.getAllUsersData);
-adminRouter.get("/data/chats", jwtTokenVerifier, isAdmin, AdminChatController.getAllChatsData);
-adminRouter.get("/data/chats/:id/messages", jwtTokenVerifier, isAdmin, AdminChatController.getChatMessages);
-adminRouter.get("/data/vaults", jwtTokenVerifier, isAdmin, AdminVaultController.getAllVaultsData);
-adminRouter.get("/data/notes", jwtTokenVerifier, isAdmin, AdminNoteController.getAllNotesData);
+adminRouter.get("/data/users", ...adminData, AdminUserController.getAllUsersData);
+adminRouter.get("/data/chats", ...adminData, AdminChatController.getAllChatsData);
+adminRouter.get("/data/chats/:id/messages", ...adminData, AdminChatController.getChatMessages);
+adminRouter.get("/data/vaults", ...adminData, AdminVaultController.getAllVaultsData);
+adminRouter.get("/data/notes", ...adminData, AdminNoteController.getAllNotesData);
+
+// L9 step-up (admin 2FA). These two MINT the session marker, so they run the
+// admin limiter + the tighter step-up limiter but NOT requireAdminStepUp.
+adminRouter.post(
+  "/step-up/request",
+  jwtTokenVerifier,
+  isAdmin,
+  adminLimiter,
+  adminStepUpLimiter,
+  AdminStepUpController.requestStepUp
+);
+adminRouter.post(
+  "/step-up/verify",
+  jwtTokenVerifier,
+  isAdmin,
+  adminLimiter,
+  adminStepUpLimiter,
+  AdminStepUpController.verifyStepUp
+);
 
 export default adminRouter;

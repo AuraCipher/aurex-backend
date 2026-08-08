@@ -1,7 +1,16 @@
 import { pool } from "../../../../shared/db/pool";
 
 export const getAllNotesData = async (limit: number = 500) => {
-  const query = `SELECT * FROM notes ORDER BY created_at DESC LIMIT $1`;
+  // L4 hardening: explicit column list (no credentials in notes, but SELECT *
+  // is banned for admin exports regardless). copied_from is the int FK to the
+  // source note, not a secret.
+  const query = `
+    SELECT id, user_id, title, content, tags, is_pinned, deleted_at,
+           folder, category, copied_from, created_at, updated_at
+    FROM notes
+    ORDER BY created_at DESC
+    LIMIT $1
+  `;
   const { rows } = await pool.query(query, [limit]);
   return rows;
 };

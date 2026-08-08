@@ -76,12 +76,21 @@ export const unlockUser = async (
   }
 };
 
+// L4 hardening: explicit column list (never SELECT *) so credential-bearing
+// columns stay OUT of admin responses. Deliberately EXCLUDES password_hash,
+// voice_passphrase, voice_passphrase_text, voice_embedding_bytes,
+// voice_calibration_embedding_bytes, better_auth_user_id (plus the non-keep
+// date_of_birth / is_online) — an admin export must never surface secrets.
+const ADMIN_USER_EXPORT_COLUMNS = `
+  SELECT id, username, email, first_name, last_name, is_verified, is_phone_verified,
+         phone_number, is_admin, is_active, created_at, updated_at,
+         voice_lock_enabled, voice_registered, forced_password_reset,
+         last_seen_at, last_login_at, first_login_completed
+  FROM users
+`;
+
 export const getAllUsersData = async (limit: number = 500) => {
-  const query = `
-    SELECT * FROM users
-    ORDER BY created_at DESC
-    LIMIT $1
-  `;
+  const query = `${ADMIN_USER_EXPORT_COLUMNS} ORDER BY created_at DESC LIMIT $1`;
   const { rows } = await pool.query(query, [limit]);
   return rows;
 };

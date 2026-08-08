@@ -17,6 +17,19 @@ describe("modules/admin/v1/vaults/AdminVaultService", () => {
     const result = await service.getAllVaultsData(10);
     expect(result.vaults).toHaveLength(1);
     expect(result.passwords).toHaveLength(1);
+
+    // L4: explicit column lists — the vaults query NEVER surfaces
+    // master_password_hash and the passwords query never surfaces
+    // encrypted_password / confirm_password_hash.
+    const [vaultSql] = mockQuery.mock.calls[0] as [string];
+    const [passwordSql] = mockQuery.mock.calls[1] as [string];
+    expect(vaultSql).toContain("SELECT id, user_id, name, description, master_username");
+    expect(vaultSql).not.toContain("master_password_hash");
+    expect(vaultSql).not.toContain("SELECT *");
+    expect(passwordSql).toContain("SELECT id, user_id, vault_id, site_name");
+    expect(passwordSql).not.toContain("encrypted_password");
+    expect(passwordSql).not.toContain("confirm_password_hash");
+    expect(passwordSql).not.toContain("SELECT *");
   });
 
   it("getVaultMetadata returns totals with distribution", async () => {

@@ -15,7 +15,12 @@ describe("modules/admin/v1/notes/AdminNoteService", () => {
     const service = await import("../../../../../../src/modules/admin/v1/notes/AdminNoteService");
     const result = await service.getAllNotesData(10);
     expect(result).toHaveLength(1);
-    expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining("SELECT * FROM notes"), [10]);
+    // L4: explicit column list, never SELECT *.
+    const [sql, params] = mockQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("SELECT id, user_id, title, content, tags, is_pinned");
+    expect(sql).toContain("FROM notes");
+    expect(sql).not.toContain("SELECT *");
+    expect(params).toEqual([10]);
   });
 
   it("getNotesMetadata returns counts and folder distribution", async () => {

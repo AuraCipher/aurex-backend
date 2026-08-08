@@ -38,5 +38,7 @@ certs/node-server-key.pem
 certs/python-server-key.pem
 certs/node-client-key.pem
 certs/ca.srl
+certs/service-auth-public.pem
 certs/
 .claude/
+.env.backup

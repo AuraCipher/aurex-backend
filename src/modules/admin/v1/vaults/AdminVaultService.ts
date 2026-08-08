@@ -1,8 +1,22 @@
 import { pool } from "../../../../shared/db/pool";
 
 export const getAllVaultsData = async (limit: number = 500) => {
-  const vaultsQuery = `SELECT * FROM vaults ORDER BY created_at DESC LIMIT $1`;
-  const passwordsQuery = `SELECT * FROM passwords ORDER BY created_at DESC LIMIT $1`;
+  // L4 hardening: explicit columns (never SELECT *) in both queries.
+  // vaults    -> EXCLUDES master_password_hash.
+  // passwords -> EXCLUDES encrypted_password and confirm_password_hash.
+  const vaultsQuery = `
+    SELECT id, user_id, name, description, master_username, color, icon, created_at, updated_at
+    FROM vaults
+    ORDER BY created_at DESC
+    LIMIT $1
+  `;
+  const passwordsQuery = `
+    SELECT id, user_id, vault_id, site_name, username, vault_username, vault_email,
+           site_url, folder, category, notes, copied_from, created_at, updated_at
+    FROM passwords
+    ORDER BY created_at DESC
+    LIMIT $1
+  `;
 
   const { rows: vaults } = await pool.query(vaultsQuery, [limit]);
   const { rows: passwords } = await pool.query(passwordsQuery, [limit]);
