@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import * as AdminUserController from "./users/AdminUserController";
+import * as AdminFlaggedController from "./users/AdminFlaggedController";
 import * as AdminChatController from "./chats/AdminChatController";
 import * as AdminVaultController from "./vaults/AdminVaultController";
 import * as AdminNoteController from "./notes/AdminNoteController";
@@ -34,8 +35,14 @@ const adminData: RequestHandler[] = [...adminAuth, requireAdminStepUp];
 adminRouter.get("/stats", ...adminData, AdminTelemetryController.getStats);
 adminRouter.get("/telemetry", ...adminData, AdminTelemetryController.getTelemetry);
 
-// User Management
+// User Management — literal routes BEFORE /users/:id to avoid param collision
 adminRouter.get("/users", ...adminData, AdminUserController.getUsers);
+adminRouter.get("/users/flagged", ...adminData, AdminFlaggedController.getFlaggedUsers);
+adminRouter.post(
+  "/users/:id/approve-registration",
+  ...adminData,
+  AdminFlaggedController.approveRegistration
+);
 adminRouter.get("/users/:id", ...adminData, AdminUserController.getUserDetail);
 // Support/manual unlock for a forced_password_reset account lock. First admin
 // WRITE route — also gated by the step-up (a stolen JWT must not unlock

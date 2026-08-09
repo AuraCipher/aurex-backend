@@ -20,6 +20,7 @@ vi.mock("../../../../../src/shared/config/config", () => ({
     otp_max_attempts: 5,
     otp_resend_cooldown_seconds: 60,
     sms_delivery_mode: "console",
+    device_registration_cap: 3,
   },
 }));
 vi.mock("../../../../../src/shared/auth/password", () => ({
@@ -58,6 +59,8 @@ function sessionRow(overrides: Record<string, unknown> = {}) {
     current_step: 7,
     status: "active",
     expires_at: new Date("2099-01-01T00:00:00Z"),
+    device_fingerprint: null,
+    registration_ip: null,
     ...overrides,
   };
 }
@@ -379,6 +382,7 @@ describe("modules/auth/v1/registrationSessionController", () => {
           },
         ],
       }) // INSERT users
+      .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE registration_fingerprint
       .mockResolvedValueOnce({ rowCount: 1 }) // DELETE session
       .mockResolvedValueOnce({}); // COMMIT
 
@@ -402,7 +406,11 @@ describe("modules/auth/v1/registrationSessionController", () => {
     expect(mres.json).toHaveBeenCalledWith(
       expect.objectContaining({
         success: true,
-        data: expect.objectContaining({ id: 7, isVerified: true }),
+        data: expect.objectContaining({
+          id: 7,
+          isVerified: true,
+          pending_review: false,
+        }),
       })
     );
   });

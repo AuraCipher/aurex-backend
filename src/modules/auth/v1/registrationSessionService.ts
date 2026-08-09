@@ -3,6 +3,7 @@ import createHttpError from "http-errors";
 import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
 import { pairBetterAuthUser } from "../../../shared/auth/pairBetterAuthUser";
+import { NO_SIGNAL_FINGERPRINT } from "../../../shared/device/deviceFingerprint";
 
 /**
  * Phase B 7-step registration session service.
@@ -35,6 +36,8 @@ export interface RegistrationSessionRow {
   current_step: number;
   status: string;
   expires_at: Date;
+  device_fingerprint: string | null;
+  registration_ip: string | null;
 }
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
@@ -53,7 +56,9 @@ async function deleteExpiredSessions(): Promise<void> {
  * + deliver the email OTP.
  */
 export async function createRegistrationSession(
-  email: string
+  email: string,
+  deviceFingerprint: string,
+  registrationIp: string
 ): Promise<{ id: string; email: string; current_step: number; expires_at: Date }> {
   // Opportunistic cleanup of abandoned/expired sessions.
   await deleteExpiredSessions();
@@ -91,9 +96,10 @@ export async function createRegistrationSession(
   );
 
   await pool.query(
-    `INSERT INTO registration_sessions (id, email, current_step, expires_at)
-     VALUES ($1, $2, 2, $3)`,
-    [id, normalized, expiresAt]
+    `INSERT INTO registration_sessions
+       (id, email, current_step, expires_at, device_fingerprint, registration_ip)
+     VALUES ($1, $2, 2, $3, $4, $5)`,
+    [id, normalized, expiresAt, deviceFingerprint, registrationIp]
   );
 
   return { id, email: normalized, current_step: 2, expires_at: expiresAt };
@@ -109,7 +115,8 @@ export async function getActiveSession(
   const result = await pool.query<RegistrationSessionRow>(
     `SELECT id, email, email_verified, username, first_name, last_name,
             date_of_birth, password_hash, phone_number, phone_verified,
-            accepted_terms, terms_accepted_at, current_step, status, expires_at
+            accepted_terms, terms_accepted_at, current_step, status, expires_at,
+            device_fingerprint, registration_ip
        FROM registration_sessions
       WHERE id = $1 AND status = 'active'`,
     [sessionId]
@@ -272,7 +279,13 @@ export async function setConsentAccepted(sessionId: string): Promise<void> {
  */
 export async function finalizeRegistration(
   sessionId: string
-): Promise<{ id: number; username: string; email: string; created_at: Date }> {
+): Promise<{
+  id: number;
+  username: string;
+  email: string;
+  created_at: Date;
+  pending_review: boolean;
+}> {
   const session = await getActiveSession(sessionId);
   requireStep(session, 7);
 
@@ -345,6 +358,38 @@ export async function finalizeRegistration(
       throw new Error("Failed to create user row");
     }
 
+    // Always record the fingerprint on the users row (informational for admin).
+    await client.query(
+      `UPDATE users SET registration_fingerprint = $1 WHERE id = $2`,
+      [session.device_fingerprint, newUser.id]
+    );
+
+    // Per-device registration cap (Phase D). Skip NO_SIGNAL_FINGERPRINT — every
+    // headerless client shares that sentinel and must not collide in one bucket.
+    const fp = session.device_fingerprint;
+    let pendingReview = false;
+    if (fp && fp !== NO_SIGNAL_FINGERPRINT) {
+      const countResult = await client.query<{ count: string }>(
+        `SELECT COUNT(*) AS count FROM device_registrations WHERE device_fingerprint = $1`,
+        [fp]
+      );
+      const count = parseInt(countResult.rows[0]?.count ?? "0", 10);
+      if (count >= config.device_registration_cap) {
+        pendingReview = true;
+        await client.query(
+          `UPDATE users SET pending_review = TRUE WHERE id = $1`,
+          [newUser.id]
+        );
+        // Do NOT insert into device_registrations while under review.
+      } else {
+        await client.query(
+          `INSERT INTO device_registrations (device_fingerprint, user_id, ip)
+           VALUES ($1, $2, $3)`,
+          [fp, newUser.id, session.registration_ip]
+        );
+      }
+    }
+
     // Pair better-auth rows inside the same transaction (reuses the canonical pairing).
     await pairBetterAuthUser(client, {
       userId: newUser.id,
@@ -359,7 +404,7 @@ export async function finalizeRegistration(
     ]);
 
     await client.query("COMMIT");
-    return newUser;
+    return { ...newUser, pending_review: pendingReview };
   } catch (error) {
     await client.query("ROLLBACK");
     // Map unique-violations on users.email / users.username to friendly 409s.

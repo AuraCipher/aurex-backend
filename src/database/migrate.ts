@@ -44,6 +44,7 @@ import * as migration035 from './migrations/035_DeviceSessionLinks';
 import * as migration036 from './migrations/036_recovery_tokens';
 import * as migration037 from './migrations/037_admin_step_ups';
 import * as migration038 from './migrations/038_username_case_insensitive_unique';
+import * as migration039 from './migrations/039_phase_d_risk_scoring';
 import * as mergedSchema from './migrations/B_migration/migrations_001_to_025';
 
 // Define the name for the merged migration to match the production logic
@@ -73,6 +74,7 @@ const migrations = isProduction
       migration036,
       migration037,
       migration038,
+      migration039,
     ]
   : [
       // Dev/existing install: all individual files then 026+
@@ -114,6 +116,7 @@ const migrations = isProduction
       migration036,
       migration037,
       migration038,
+      migration039,
     ];
 
 async function runMigrations() {

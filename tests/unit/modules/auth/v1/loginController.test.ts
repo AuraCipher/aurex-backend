@@ -20,6 +20,9 @@ const mockComputeFingerprint = vi.fn();
 const mockClientIp = vi.fn();
 const mockLookupGeo = vi.fn();
 const mockIsImpossibleTravel = vi.fn();
+const mockCheckVpnIp = vi.fn();
+const mockVerifyTurnstile = vi.fn();
+const mockLogRiskEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -40,6 +43,10 @@ vi.mock("../../../../../src/shared/config/config", () => ({
     trust_proxy: false,
     login_device_memory_enabled: true,
     backend_public_base_url: "http://localhost:9000",
+    captcha_enabled: false,
+    captcha_fail_open: false,
+    turnstile_secret_key: undefined,
+    device_registration_cap: 3,
   },
 }));
 vi.mock("../../../../../src/shared/config/emailService", () => ({
@@ -76,8 +83,22 @@ vi.mock("../../../../../src/shared/device/geoService", () => ({
 }));
 vi.mock("../../../../../src/shared/device/impossibleTravel", () => ({
   isImpossibleTravel: mockIsImpossibleTravel,
-  haversineKm: vi.fn(),
+  haversineKm: vi.fn(() => 0),
 }));
+vi.mock("../../../../../src/shared/device/vpnService", () => ({
+  checkVpnIp: mockCheckVpnIp,
+  vpnEnabled: vi.fn(() => false),
+}));
+vi.mock("../../../../../src/shared/captcha/turnstileService", () => ({
+  verifyTurnstileToken: mockVerifyTurnstile,
+}));
+vi.mock("../../../../../src/shared/auth/riskScore", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../../src/shared/auth/riskScore")>();
+  return {
+    ...actual,
+    logRiskEvent: mockLogRiskEvent,
+  };
+});
 
 function pairedUser(overrides: Record<string, unknown> = {}): any {
   const user = createSampleUser(overrides as any);
@@ -133,6 +154,9 @@ describe("modules/auth/v1/loginController", () => {
     mockSendOtp.mockResolvedValue(undefined);
     mockSendNotificationEmail.mockResolvedValue(undefined);
     mockSignInEmail.mockResolvedValue({ token: "better-auth-token", user: {} });
+    mockCheckVpnIp.mockResolvedValue({ detected: null, source: null });
+    mockVerifyTurnstile.mockResolvedValue({ success: true, errorCode: null });
+    mockLogRiskEvent.mockResolvedValue(undefined);
   });
 
   const importController = async () =>
@@ -429,5 +453,102 @@ describe("modules/auth/v1/loginController", () => {
       expect.objectContaining({ success: true, token: "better-auth-token" })
     );
     expect(mockNext).not.toHaveBeenCalled();
+  });
+
+  // ── Phase D ──────────────────────────────────────────────────────────────
+
+  it("pending_review → 403 account_pending_review before evaluateDevice", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [pairedUser({ pending_review: true } as never)],
+    });
+    mockCompare.mockResolvedValueOnce(true);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("account_pending_review");
+    expect(mockFindTrustedDevice).not.toHaveBeenCalled();
+    expect(mockCheckVpnIp).not.toHaveBeenCalled();
+  });
+
+  it("impossible_travel block never calls Phase D scoring", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [pairedUser()] })
+      .mockResolvedValueOnce({ rowCount: 1 });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(null);
+    mockLookupGeo.mockResolvedValue({
+      lat: 40.7,
+      lon: -74.0,
+      city: "NYC",
+      country: "US",
+      asn: null,
+    });
+    mockFindTravelReference.mockResolvedValue({
+      lastLat: 33.69,
+      lastLon: 73.05,
+      lastSeenAt: new Date(Date.now() - 60_000),
+    });
+    mockIsImpossibleTravel.mockReturnValue(true);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockNext.mock.calls[0][0].code).toBe("impossible_travel");
+    expect(mockCheckVpnIp).not.toHaveBeenCalled();
+  });
+
+  it("Medium risk (VPN) + captcha off → step_up without Turnstile", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockCheckVpnIp.mockResolvedValue({ detected: true, source: "cidr" });
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(202);
+    expect(mockIssueLoginStepUp).toHaveBeenCalled();
+    expect(mockVerifyTurnstile).not.toHaveBeenCalled();
+  });
+
+  it("High risk → 403 risk_score_blocked", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(true);
+    // Known device so evaluateDevice returns proceed (no impossible-travel block).
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
+    mockCheckVpnIp.mockResolvedValue({ detected: true, source: "cidr" }); // +25
+    // New location (country change) +15 → with VPN = 40 medium alone.
+    // Force travel_high via haversine on proceed path: +20 → 60 high.
+    mockLookupGeo.mockResolvedValue({
+      lat: 52.52,
+      lon: 13.4,
+      city: "Berlin",
+      country: "DE",
+      asn: null,
+    });
+    mockIsImpossibleTravel.mockReturnValue(false);
+    const { haversineKm } = await import(
+      "../../../../../src/shared/device/impossibleTravel"
+    );
+    // isNewLocation uses >100km; travel_high needs >250 — return 800.
+    vi.mocked(haversineKm).mockReturnValue(800);
+    // last_seen_at recent → high speed for travel_high
+    mockFindTrustedDevice.mockResolvedValue({
+      ...TRUSTED_DEVICE,
+      last_seen_at: new Date(Date.now() - 60_000),
+      last_country: "PK",
+    });
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(403);
+    expect(error.code).toBe("risk_score_blocked");
+    expect(mockLogRiskEvent).toHaveBeenCalled();
+    expect(mockIssueLoginStepUp).not.toHaveBeenCalled();
+    expect(mockSignInEmail).not.toHaveBeenCalled();
   });
 });

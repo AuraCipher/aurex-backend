@@ -4,6 +4,8 @@ import { hashPassword } from "../../../shared/auth/password";
 import { sendOtp } from "../../../shared/config/emailService";
 import { sendSms } from "../../../shared/config/smsService";
 import { issueSessionOtp, verifySessionOtp } from "../../../shared/config/registrationOtpService";
+import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
+import { clientIp } from "../../../shared/device/requestIp";
 import {
   createRegistrationSession,
   getActiveSession,
@@ -36,7 +38,9 @@ const startRegistration = async (
 ) => {
   try {
     const { email } = req.body;
-    const session = await createRegistrationSession(email);
+    const fp = computeDeviceFingerprint(req.headers);
+    const ip = clientIp(req);
+    const session = await createRegistrationSession(email, fp, ip);
 
     const code = await issueSessionOtp(session.id, "email", session.email);
     await sendOtp(session.email, code);
@@ -283,7 +287,9 @@ const finalizeStep = async (
 
     res.status(201).json({
       success: true,
-      message: "User created successfully",
+      message: newUser.pending_review
+        ? "Your account has been created and is pending review. You will be notified when it is approved."
+        : "User created successfully",
       data: {
         id: newUser.id,
         username: newUser.username,
@@ -291,6 +297,7 @@ const finalizeStep = async (
         createdAt: newUser.created_at,
         // Created from a fully-verified session (email + phone verified).
         isVerified: true,
+        pending_review: newUser.pending_review,
       },
     });
   } catch (error) {

@@ -11,6 +11,7 @@
     "migrate": "ts-node src/database/migrate.ts",
     "rollback": "ts-node src/database/rollback.ts",
     "geoip:init": "bash src/scripts/init-geoip.sh",
+    "vpn:init": "bash src/scripts/init-vpn-list.sh",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

@@ -23,6 +23,7 @@ export interface UserRow {
   is_verified: boolean;
   better_auth_user_id: string | null;
   forced_password_reset: boolean;
+  pending_review: boolean;
 }
 
 export function isLoginApiError(error: unknown): boolean {

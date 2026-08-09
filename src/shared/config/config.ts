@@ -189,6 +189,28 @@ const _config = {
   recovery_ttl_minutes: parseInt(process.env.RECOVERY_TOKEN_TTL_MINUTES || "45", 10),
   // Public base URL used to build the device-trust link inside alert emails.
   backend_public_base_url: process.env.BACKEND_PUBLIC_BASE_URL || "http://localhost:9000",
+
+  // ── Phase D: VPN / risk score / CAPTCHA / per-device registration cap ───────
+  // X4BNet datacenter + optional VPN-only CIDR lists (npm run vpn:init).
+  // When unset, VPN signal degrades to "absent" (never blocks as false-positive).
+  vpn_datacenter_list_path: process.env.VPN_DATACENTER_LIST_PATH,
+  vpn_only_list_path: process.env.VPN_ONLY_LIST_PATH,
+  // Optional ASN numbers flagged as VPN/proxy (requires GeoIP-ASN mmdb).
+  vpn_known_asns: new Set(
+    (process.env.VPN_KNOWN_ASNS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  ),
+  // Cloudflare Turnstile server secret. No key → CAPTCHA feature off.
+  turnstile_secret_key: process.env.TURNSTILE_SECRET_KEY,
+  captcha_enabled:
+    Boolean(process.env.TURNSTILE_SECRET_KEY) &&
+    process.env.CAPTCHA_ENABLED !== "0",
+  // Default fail-closed on Turnstile network/service errors.
+  captcha_fail_open: process.env.CAPTCHA_FAIL_OPEN === "1",
+  // Max finalized accounts per device fingerprint (all-time). Default 3.
+  device_registration_cap: positiveIntEnv("DEVICE_REGISTRATION_CAP", 3),
 };
 
 export const config = Object.freeze(_config);

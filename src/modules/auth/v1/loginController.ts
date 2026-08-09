@@ -17,6 +17,13 @@ import {
   issueLoginAlert,
   TrustedDeviceRow,
 } from "../../../shared/device/trustedDeviceService";
+import { checkVpnIp } from "../../../shared/device/vpnService";
+import {
+  computeRiskScore,
+  logRiskEvent,
+  RiskScoreResult,
+} from "../../../shared/auth/riskScore";
+import { verifyTurnstileToken } from "../../../shared/captcha/turnstileService";
 import { issueLoginStepUp } from "../../../shared/config/loginOtpService";
 import { sendOtp, sendNotificationEmail } from "../../../shared/config/emailService";
 import { UserRow, mintSession } from "./loginSession";
@@ -124,6 +131,77 @@ type DeviceDecision =
   | { kind: "proceed"; ctx: DeviceContext; device: TrustedDeviceRow }
   | { kind: "step_up"; ctx: DeviceContext }
   | { kind: "block"; error: HttpError };
+
+/**
+ * Travel distance/speed for Phase D risk scoring (sub-impossible thresholds).
+ * TODO: thread travelRef through DeviceDecision "step_up" to avoid a second
+ * indexed SELECT (findTravelReference already ran inside evaluateDevice).
+ */
+async function computeTravelDataForScore(
+  userId: number,
+  decision: Extract<DeviceDecision, { kind: "proceed" | "step_up" }>
+): Promise<{ distanceKm: number | null; speedKmh: number | null }> {
+  const geo = decision.ctx.geo;
+  if (geo.lat === null || geo.lon === null) {
+    return { distanceKm: null, speedKmh: null };
+  }
+
+  let lastLat: number | null = null;
+  let lastLon: number | null = null;
+  let lastSeenAt: Date | null = null;
+
+  if (decision.kind === "proceed") {
+    lastLat = decision.device.last_lat;
+    lastLon = decision.device.last_lon;
+    lastSeenAt = decision.device.last_seen_at;
+  } else {
+    const reference = await findTravelReference(userId);
+    if (reference) {
+      lastLat = reference.lastLat;
+      lastLon = reference.lastLon;
+      lastSeenAt = reference.lastSeenAt;
+    }
+  }
+
+  if (lastLat === null || lastLon === null || lastSeenAt === null) {
+    return { distanceKm: null, speedKmh: null };
+  }
+
+  const distanceKm = haversineKm(lastLat, lastLon, geo.lat, geo.lon);
+  const elapsedMs = Math.max(Date.now() - new Date(lastSeenAt).getTime(), 1000);
+  const elapsedH = elapsedMs / 3.6e6;
+  const speedKmh = distanceKm / elapsedH;
+  return { distanceKm, speedKmh };
+}
+
+function travelSeverityFromReasons(
+  reasons: string[]
+): "none" | "moderate" | "high" {
+  if (reasons.includes("travel_high")) return "high";
+  if (reasons.includes("travel_moderate")) return "moderate";
+  return "none";
+}
+
+function buildRiskEventPayload(
+  userId: number,
+  decision: Extract<DeviceDecision, { kind: "proceed" | "step_up" }>,
+  riskResult: RiskScoreResult,
+  vpnDetected: boolean,
+  locationNew: boolean
+) {
+  return {
+    user_id: userId,
+    device_fingerprint: decision.ctx.fp,
+    ip: decision.ctx.ip,
+    score: riskResult.score,
+    tier: riskResult.tier,
+    reasons: riskResult.reasons,
+    vpn_detected: vpnDetected,
+    device_known: decision.kind === "proceed",
+    location_new: locationNew,
+    travel_severity: travelSeverityFromReasons(riskResult.reasons),
+  };
+}
 
 /**
  * The device/location decision tree. Runs AFTER the password + is_verified gates
@@ -286,7 +364,8 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     // registration, so a mixed-case email entry fails to match. Out of scope.
     const query = `SELECT id, username, email, password_hash, first_name, last_name,
                    first_login_completed, voice_registered, voice_lock_enabled, is_admin,
-                   is_verified, better_auth_user_id, forced_password_reset
+                   is_verified, better_auth_user_id, forced_password_reset,
+                   pending_review
                    FROM users WHERE email = $1 OR LOWER(username) = LOWER($1)`;
 
     const result = await pool.query<UserRow>(query, [identifier]);
@@ -333,6 +412,18 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
       );
     }
 
+    // Phase D: accounts exceeding the per-device registration cap sit in
+    // pending_review until an admin approves. Cannot log in until cleared.
+    if (user.pending_review) {
+      return next(
+        createHttpError(
+          403,
+          "Your account is pending review. Contact support if you have not received an update.",
+          { code: "account_pending_review" }
+        )
+      );
+    }
+
     // Device/location memory gate. Total override allowed via
     // LOGIN_DEVICE_MEMORY_ENABLED=0 (flat legacy login).
     if (!config.login_device_memory_enabled) {
@@ -341,16 +432,111 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
 
     const decision = await evaluateDevice(user, req);
 
+    // Phase C impossible-travel / hard block wins unconditionally.
+    // Phase D scoring code NEVER runs on a block result.
     if (decision.kind === "block") {
       return next(decision.error);
     }
 
+    // ─── Phase D begins here. decision is "step_up" or "proceed". ───────────
+    const vpnResult = await checkVpnIp(decision.ctx.ip, decision.ctx.geo.asn);
+    const travelData = await computeTravelDataForScore(user.id, decision);
+    const locationNew =
+      decision.kind === "proceed"
+        ? isNewLocation(decision.device, decision.ctx.geo)
+        : false;
+    const vpnDetected = vpnResult.detected === true;
+
+    const riskResult = computeRiskScore({
+      deviceKnown: decision.kind === "proceed",
+      locationNew,
+      vpnDetected,
+      travelDistanceKm: travelData.distanceKm,
+      travelSpeedKmh: travelData.speedKmh,
+    });
+
+    if (riskResult.tier === "high") {
+      void logRiskEvent(
+        pool,
+        buildRiskEventPayload(
+          user.id,
+          decision,
+          riskResult,
+          vpnDetected,
+          locationNew
+        )
+      ).catch((err) =>
+        console.error(
+          "[risk] logRiskEvent failed:",
+          err instanceof Error ? err.message : String(err)
+        )
+      );
+      return next(
+        createHttpError(403, "Login blocked by security assessment.", {
+          code: "risk_score_blocked",
+        })
+      );
+    }
+
+    if (riskResult.tier === "medium") {
+      if (!config.captcha_enabled) {
+        // CAPTCHA off: Medium still forces step_up (including known-device escalate).
+        return handleStepUp(user, decision.ctx, req, res, next);
+      }
+
+      const captchaToken =
+        typeof req.body.cf_turnstile_response === "string"
+          ? req.body.cf_turnstile_response
+          : undefined;
+
+      if (!captchaToken) {
+        return res.status(202).json({
+          success: true,
+          captcha_required: true,
+          captcha_action: "login",
+          code: "captcha_required",
+        });
+      }
+
+      const captchaResult = await verifyTurnstileToken(
+        captchaToken,
+        decision.ctx.ip
+      );
+      if (!captchaResult.success) {
+        return next(
+          createHttpError(400, "CAPTCHA verification failed. Please try again.", {
+            code: "captcha_failed",
+            captcha_error: captchaResult.errorCode,
+          })
+        );
+      }
+
+      void logRiskEvent(
+        pool,
+        buildRiskEventPayload(
+          user.id,
+          decision,
+          riskResult,
+          vpnDetected,
+          locationNew
+        )
+      ).catch((err) =>
+        console.error(
+          "[risk] logRiskEvent failed:",
+          err instanceof Error ? err.message : String(err)
+        )
+      );
+
+      // Phase D forces step_up on Medium for both step_up and proceed decisions.
+      return handleStepUp(user, decision.ctx, req, res, next);
+    }
+
+    // ─── Low risk: Phase C decision unchanged. ───────────────────────────────
     if (decision.kind === "step_up") {
       return handleStepUp(user, decision.ctx, req, res, next);
     }
 
-    // Known trusted device → allow login, then refresh the device row and send
-    // the (non-blocking) new-location notification if the geo moved.
+    // decision.kind === "proceed"
     await mintSession(user, req, res, next);
 
     // Post-session bookkeeping. The 200 is already flushed at this point, so a
