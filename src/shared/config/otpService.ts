@@ -12,6 +12,13 @@ import { config } from "./config";
 
 /** Generate a random 6-digit numeric code (100000..999999). */
 export function generateOtp(): string {
+  // Dev/test determinism: when OTP_DEV_FIXED is set and the environment is
+  // not production, every issued code is that fixed value so automated tests
+  // can know it in advance (integration tests read it from backend/.env).
+  const fixed = process.env.OTP_DEV_FIXED;
+  if (fixed && /^\d{6}$/.test(fixed) && process.env.NODE_ENV !== "production") {
+    return fixed;
+  }
   return crypto.randomInt(100000, 1000000).toString();
 }
 
