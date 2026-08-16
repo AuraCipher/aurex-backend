@@ -122,6 +122,18 @@ export async function upsertTrustedDevice(
   );
 }
 
+/**
+ * Remove a device's trusted row entirely (step-up verify with trustDevice
+ * false). Other devices are untouched. Deleting the row makes the device
+ * "unproven" again, so the NEXT login from it is asked for step-up.
+ */
+export async function removeTrustedDevice(userId: number, fp: string): Promise<void> {
+  await pool.query(
+    `DELETE FROM trusted_devices WHERE user_id = $1 AND device_fingerprint = $2`,
+    [userId, fp]
+  );
+}
+
 /** Public device list — deliberately no raw IP/ASN fields (privacy). */
 export async function listDevices(userId: number): Promise<DeviceListItem[]> {
   const result = await pool.query<DeviceListItem>(
@@ -177,11 +189,14 @@ export async function linkSessionToDevice(
     const sessionId = sessionLookup?.rows?.[0]?.id;
     if (!sessionId) return false;
 
-    // Trust the device so the link never references a row that doesn't exist
-    // yet (FK on trusted_devices.id checked at INSERT time below).
-    await upsertTrustedDevice(userId, fp, ip, geo);
+    // Only TRUSTED devices get a session link (the FK targets trusted_devices).
+    // Untrusted-but-allowed sessions (step-up verify with trustDevice=false)
+    // must NOT create a trusted row here — that would silently defeat the
+    // client's no-trust choice. When no trusted row exists we skip the link
+    // entirely; the session itself is unaffected (linkage is best-effort).
     const device = await findTrustedDevice(userId, fp);
-    if (!device) return false;
+    if (!device || device.trust_status !== "trusted") return false;
+    await upsertTrustedDevice(userId, fp, ip, geo);
 
     // Idempotent: ON CONFLICT DO NOTHING makes both the first mint and any
     // re-mint (retry / repeat request) safe.

@@ -32,6 +32,10 @@ export const stepUpVerifyValidator = (): ValidationChain[] => [
     .trim()
     .notEmpty()
     .withMessage("Password is required"),
+  // Client choice: mark this device trusted (skip step-up next login) or not.
+  // Optional — absent/false leaves the device untrusted but the session still
+  // succeeds (the device is simply asked for step-up again next time).
+  body("trustDevice").optional().isBoolean().withMessage("trustDevice must be a boolean"),
 ];
 
 /** Resend — just the step_up_id. */

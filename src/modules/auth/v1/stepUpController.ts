@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
 import { clientIp } from "../../../shared/device/requestIp";
 import { lookupGeo } from "../../../shared/device/geoService";
-import { upsertTrustedDevice } from "../../../shared/device/trustedDeviceService";
+import { upsertTrustedDevice, removeTrustedDevice } from "../../../shared/device/trustedDeviceService";
 import { verifyLoginStepUp, resendLoginStepUp } from "../../../shared/config/loginOtpService";
 import { sendOtp } from "../../../shared/config/emailService";
 import { UserRow, mintSession } from "./loginSession";
@@ -81,12 +81,21 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
       return next(createHttpError(401, "Invalid email, username, or password"));
     }
 
-    // 3. Record the device as trusted (this is the moment the unproven
-    //    fingerprint earns trust) with the current IP/geo. The fp is the one
-    //    already verified against the issuance value above — NOT a fresh guess.
-    const ip = clientIp(req);
-    const geo = await lookupGeo(ip);
-    await upsertTrustedDevice(user.id, fp, ip, geo);
+    // 3. Honor the client's trust choice: with trustDevice true, record the
+    //    device as trusted (the moment the unproven fingerprint earns trust)
+    //    with the current IP/geo. The fp is the one already verified against
+    //    the issuance value above — NOT a fresh guess. With trustDevice false
+    //    (or absent), no trusted row is created — and any PREVIOUS trust for
+    //    this fingerprint is dropped, so the next login asks for step-up again.
+    //    The session succeeds either way.
+    const trustDevice = req.body.trustDevice === true || req.body.trustDevice === "true";
+    if (trustDevice) {
+      const ip = clientIp(req);
+      const geo = await lookupGeo(ip);
+      await upsertTrustedDevice(user.id, fp, ip, geo);
+    } else {
+      await removeTrustedDevice(user.id, fp);
+    }
 
     // 4. Mint the real session (200 token + user).
     return mintSession(user, req, res, next);
