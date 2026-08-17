@@ -110,7 +110,7 @@ const requestRecovery = async (
     if (user && user.is_verified && user.forced_password_reset) {
       try {
         const rawToken = await requestRecoveryToken(user.id);
-        const recoveryLink = `${config.backend_public_base_url}/auth/recover?token=${rawToken}`;
+        const recoveryLink = `${config.backend_public_base_url}/api/v1/auth/recover/validate?token=${rawToken}`;
         fireAndForgetRecoveryEmail(
           user.email,
           "Reset your Aurex password",
