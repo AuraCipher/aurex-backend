@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { pool } from "../db/pool";
 import { config } from "../config/config";
-import { GeoLookup } from "./geoService";
+import type { GeoLookup } from "../../modules/auth/microservices";
 
 /**
  * Persistence for the device/location memory layer (`trusted_devices` +

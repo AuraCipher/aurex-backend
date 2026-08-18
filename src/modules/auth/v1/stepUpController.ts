@@ -4,7 +4,7 @@ import createHttpError from "http-errors";
 import bcrypt from "bcryptjs";
 import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
 import { clientIp } from "../../../shared/device/requestIp";
-import { lookupGeo } from "../../../shared/device/geoService";
+import { geoip } from "../microservices";
 import { upsertTrustedDevice, removeTrustedDevice } from "../../../shared/device/trustedDeviceService";
 import { verifyLoginStepUp, resendLoginStepUp } from "../../../shared/config/loginOtpService";
 import { sendOtp } from "../../../shared/config/emailService";
@@ -91,7 +91,7 @@ const verifyStepUp = async (req: Request, res: Response, next: NextFunction) => 
     const trustDevice = req.body.trustDevice === true || req.body.trustDevice === "true";
     if (trustDevice) {
       const ip = clientIp(req);
-      const geo = await lookupGeo(ip);
+      const geo = await geoip.lookup(ip);
       await upsertTrustedDevice(user.id, fp, ip, geo);
     } else {
       await removeTrustedDevice(user.id, fp);

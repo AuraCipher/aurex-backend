@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
-import { isBreached } from "../../../../shared/config/pwnedPasswords";
+import { breachCheck } from "../../microservices";
 
 /**
  * Reject registration when the submitted password has appeared in a known
@@ -18,7 +18,7 @@ export const breachedPasswordCheck = async (
   }
 
   try {
-    const breached = await isBreached(password);
+    const breached = await breachCheck.isBreached(password);
     if (breached) {
       return next(
         createHttpError(

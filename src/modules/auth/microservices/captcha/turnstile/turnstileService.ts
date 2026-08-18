@@ -1,5 +1,6 @@
 import crypto from "crypto";
-import { config } from "../config/config";
+import { config } from "../../../../../shared/config/config";
+import type { CaptchaProvider } from "../contract";
 
 /**
  * Cloudflare Turnstile server-side verification (Phase D).
@@ -88,3 +89,11 @@ export async function verifyTurnstileToken(
     return { success: false, errorCode: "service_error" };
   }
 }
+
+/**
+ * Cloudflare Turnstile provider instance satisfying the captcha category
+ * contract.
+ */
+export const turnstileCaptchaProvider: CaptchaProvider = {
+  verify: verifyTurnstileToken,
+};

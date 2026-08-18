@@ -5,7 +5,7 @@ import { pairBetterAuthUser } from "../../../shared/auth/pairBetterAuthUser";
 import createHttpError from "http-errors";
 import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
 import { clientIp } from "../../../shared/device/requestIp";
-import { lookupGeo } from "../../../shared/device/geoService";
+import { geoip } from "../microservices";
 import { linkSessionToDevice } from "../../../shared/device/trustedDeviceService";
 
 /** Business-system-of-record user row used by the login/step-up controllers. */
@@ -108,7 +108,7 @@ export async function mintSession(
         user.id,
         computeDeviceFingerprint(req.headers),
         ip,
-        await lookupGeo(ip),
+        await geoip.lookup(ip),
         sessionKey
       );
     }

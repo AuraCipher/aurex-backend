@@ -5,7 +5,8 @@ import bcrypt from "bcryptjs";
 import { config } from "../../../shared/config/config";
 import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
 import { clientIp } from "../../../shared/device/requestIp";
-import { lookupGeo, GeoLookup } from "../../../shared/device/geoService";
+import { geoip, captcha } from "../microservices";
+import type { GeoLookup } from "../microservices";
 import {
   isImpossibleTravel,
   haversineKm,
@@ -23,7 +24,6 @@ import {
   logRiskEvent,
   RiskScoreResult,
 } from "../../../shared/auth/riskScore";
-import { verifyTurnstileToken } from "../../../shared/captcha/turnstileService";
 import { issueLoginStepUp } from "../../../shared/config/loginOtpService";
 import { sendOtp, sendNotificationEmail } from "../../../shared/config/emailService";
 import { UserRow, mintSession } from "./loginSession";
@@ -222,7 +222,7 @@ async function evaluateDevice(
 ): Promise<DeviceDecision> {
   const fp = computeDeviceFingerprint(req.headers);
   const ip = clientIp(req);
-  const geo = await lookupGeo(ip);
+  const geo = await geoip.lookup(ip);
   const ctx: DeviceContext = { fp, ip, geo };
 
   let device = await findTrustedDevice(user.id, fp);
@@ -498,7 +498,7 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
         });
       }
 
-      const captchaResult = await verifyTurnstileToken(
+      const captchaResult = await captcha.verify(
         captchaToken,
         decision.ctx.ip
       );

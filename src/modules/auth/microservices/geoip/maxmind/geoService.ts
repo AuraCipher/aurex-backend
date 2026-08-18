@@ -1,5 +1,6 @@
 import maxmind, { Reader, CityResponse, AsnResponse } from "maxmind";
-import { config } from "../config/config";
+import { config } from "../../../../../shared/config/config";
+import type { GeoIpProvider, GeoLookup } from "../contract";
 
 /**
  * Self-hosted MaxMind GeoIP lookups (geolocation + ASN) for the device/location
@@ -18,14 +19,6 @@ import { config } from "../config/config";
  * reloaded automatically. The City DB is required for lat/lon/city/country; the
  * ASN DB (GEOIP_ASN_MMDB_PATH) is optional — skipped when unset.
  */
-export interface GeoLookup {
-  lat: number | null;
-  lon: number | null;
-  city: string | null;
-  country: string | null;
-  asn: string | null;
-}
-
 const EMPTY_LOOKUP: GeoLookup = { lat: null, lon: null, city: null, country: null, asn: null };
 
 let cityReaderPromise: Promise<Reader<CityResponse> | null> | null = null;
@@ -98,3 +91,12 @@ export async function lookupGeo(ip: string): Promise<GeoLookup> {
     return EMPTY_LOOKUP;
   }
 }
+
+/**
+ * MaxMind provider instance satisfying the geoip category contract.
+ * Internal helpers (geoEnabled etc.) stay file-local — not part of the
+ * public category surface.
+ */
+export const maxmindGeoIpProvider: GeoIpProvider = {
+  lookup: lookupGeo,
+};

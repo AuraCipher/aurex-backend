@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { BreachCheckProvider } from "../contract";
 
 /**
  * Local sha1 hex digest (uppercase) — used for the HIBP k-anonymity lookup.
@@ -47,3 +48,10 @@ export async function isBreached(password: string): Promise<boolean> {
     return suffixCandidate?.toUpperCase() === suffix;
   });
 }
+/**
+ * HaveIBeenPwned provider instance satisfying the breach-check category
+ * contract.
+ */
+export const hibpBreachCheckProvider: BreachCheckProvider = {
+  isBreached,
+};
