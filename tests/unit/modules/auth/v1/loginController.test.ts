@@ -77,20 +77,15 @@ vi.mock("../../../../../src/shared/device/deviceFingerprint", () => ({
 vi.mock("../../../../../src/shared/device/requestIp", () => ({
   clientIp: mockClientIp,
 }));
-vi.mock("../../../../../src/shared/device/geoService", () => ({
-  lookupGeo: mockLookupGeo,
-  geoEnabled: vi.fn(),
-}));
 vi.mock("../../../../../src/shared/device/impossibleTravel", () => ({
   isImpossibleTravel: mockIsImpossibleTravel,
   haversineKm: vi.fn(() => 0),
 }));
-vi.mock("../../../../../src/shared/device/vpnService", () => ({
-  checkVpnIp: mockCheckVpnIp,
-  vpnEnabled: vi.fn(() => false),
-}));
-vi.mock("../../../../../src/shared/captcha/turnstileService", () => ({
-  verifyTurnstileToken: mockVerifyTurnstile,
+vi.mock("../../../../../src/modules/auth/microservices", () => ({
+  geoip: { lookup: mockLookupGeo },
+  captcha: { verify: mockVerifyTurnstile },
+  vpnDetector: { detect: mockCheckVpnIp },
+  breachCheck: { isBreached: vi.fn() },
 }));
 vi.mock("../../../../../src/shared/auth/riskScore", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../../src/shared/auth/riskScore")>();
@@ -154,7 +149,7 @@ describe("modules/auth/v1/loginController", () => {
     mockSendOtp.mockResolvedValue(undefined);
     mockSendNotificationEmail.mockResolvedValue(undefined);
     mockSignInEmail.mockResolvedValue({ token: "better-auth-token", user: {} });
-    mockCheckVpnIp.mockResolvedValue({ detected: null, source: null });
+    mockCheckVpnIp.mockResolvedValue({ isVpn: false, confidence: 0, source: "none" });
     mockVerifyTurnstile.mockResolvedValue({ success: true, errorCode: null });
     mockLogRiskEvent.mockResolvedValue(undefined);
   });
@@ -503,7 +498,7 @@ describe("modules/auth/v1/loginController", () => {
   it("Medium risk (VPN) + captcha off → step_up without Turnstile", async () => {
     mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
     mockCompare.mockResolvedValueOnce(true);
-    mockCheckVpnIp.mockResolvedValue({ detected: true, source: "cidr" });
+    mockCheckVpnIp.mockResolvedValue({ isVpn: true, confidence: 1.0, source: "local-list" });
 
     const loginUser = await importController();
     await loginUser(mockReq, mockRes, mockNext);
@@ -518,7 +513,7 @@ describe("modules/auth/v1/loginController", () => {
     mockCompare.mockResolvedValueOnce(true);
     // Known device so evaluateDevice returns proceed (no impossible-travel block).
     mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
-    mockCheckVpnIp.mockResolvedValue({ detected: true, source: "cidr" }); // +25
+    mockCheckVpnIp.mockResolvedValue({ isVpn: true, confidence: 1.0, source: "local-list" }); // +25
     // New location (country change) +15 → with VPN = 40 medium alone.
     // Force travel_high via haversine on proceed path: +20 → 60 high.
     mockLookupGeo.mockResolvedValue({

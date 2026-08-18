@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs/promises";
 import os from "os";
 
-describe("shared/device/vpnService", () => {
+describe("modules/auth/microservices/vpn-detection/local-list (Prompt-8 logic, wrapped)", () => {
   let fixtureDir: string;
   let fixturePath: string;
 
@@ -30,7 +30,7 @@ describe("shared/device/vpnService", () => {
     asns?: string;
   } = {}) {
     vi.resetModules();
-    vi.doMock("../../../../src/shared/config/config", () => ({
+    vi.doMock("../../../../../../src/shared/config/config", () => ({
       config: {
         vpn_datacenter_list_path: opts.datacenter,
         vpn_only_list_path: opts.vpnOnly,
@@ -42,7 +42,7 @@ describe("shared/device/vpnService", () => {
         ),
       },
     }));
-    return import("../../../../src/shared/device/vpnService");
+    return import("../../../../../../src/modules/auth/microservices/vpn-detection/local-list/localListProvider");
   }
 
   it("vpnEnabled false when no path", async () => {
@@ -152,4 +152,45 @@ describe("shared/device/vpnService", () => {
       source: "cidr",
     });
   });
+
+
+  describe("localListVpnProvider (contract mapping)", () => {
+  it("CIDR hit maps to isVpn true, confidence 1.0, source local-list", async () => {
+    const { localListVpnProvider } = await loadService({ datacenter: fixturePath });
+    expect(await localListVpnProvider.detect("192.0.2.5", null)).toEqual({
+      isVpn: true,
+      confidence: 1.0,
+      source: "local-list",
+    });
+  });
+
+  it("ASN hit maps to isVpn true, confidence 0.9, source local-list", async () => {
+    const { localListVpnProvider } = await loadService({ asns: "13335" });
+    expect(await localListVpnProvider.detect("8.8.8.8", "13335")).toEqual({
+      isVpn: true,
+      confidence: 0.9,
+      source: "local-list",
+    });
+  });
+
+  it("miss maps to isVpn false, confidence 0, source none", async () => {
+    const { localListVpnProvider } = await loadService({ datacenter: fixturePath });
+    expect(await localListVpnProvider.detect("192.0.3.1", null)).toEqual({
+      isVpn: false,
+      confidence: 0,
+      source: "none",
+    });
+  });
+
+  it("missing files degrade to none, never throw", async () => {
+    const { localListVpnProvider } = await loadService({
+      datacenter: path.join(fixtureDir, "missing.txt"),
+    });
+    expect(await localListVpnProvider.detect("192.0.2.5", null)).toEqual({
+      isVpn: false,
+      confidence: 0,
+      source: "none",
+    });
+  });
+});
 });

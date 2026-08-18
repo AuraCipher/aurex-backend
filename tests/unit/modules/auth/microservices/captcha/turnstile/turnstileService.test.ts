@@ -4,7 +4,7 @@ const mockFetch = vi.fn();
 
 vi.stubGlobal("fetch", mockFetch);
 
-vi.mock("../../../../src/shared/config/config", () => ({
+vi.mock("../../../../../../../src/shared/config/config", () => ({
   config: {
     turnstile_secret_key: "1x0000000000000000000000000000000AA",
     captcha_enabled: true,
@@ -20,14 +20,14 @@ describe("shared/captcha/turnstileService", () => {
 
   async function load(failOpen = false) {
     vi.resetModules();
-    vi.doMock("../../../../src/shared/config/config", () => ({
+    vi.doMock("../../../../../../../src/shared/config/config", () => ({
       config: {
         turnstile_secret_key: "1x0000000000000000000000000000000AA",
         captcha_enabled: true,
         captcha_fail_open: failOpen,
       },
     }));
-    return import("../../../../src/shared/captcha/turnstileService");
+    return import("../../../../../../../src/modules/auth/microservices/captcha/turnstile/turnstileService");
   }
 
   it("missing token variants → missing_token, no fetch", async () => {

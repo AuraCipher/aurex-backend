@@ -18,7 +18,7 @@ import {
   issueLoginAlert,
   TrustedDeviceRow,
 } from "../../../shared/device/trustedDeviceService";
-import { checkVpnIp } from "../../../shared/device/vpnService";
+import { vpnDetector } from "../microservices";
 import {
   computeRiskScore,
   logRiskEvent,
@@ -439,13 +439,13 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     }
 
     // ─── Phase D begins here. decision is "step_up" or "proceed". ───────────
-    const vpnResult = await checkVpnIp(decision.ctx.ip, decision.ctx.geo.asn);
+    const vpnResult = await vpnDetector.detect(decision.ctx.ip, decision.ctx.geo.asn);
     const travelData = await computeTravelDataForScore(user.id, decision);
     const locationNew =
       decision.kind === "proceed"
         ? isNewLocation(decision.device, decision.ctx.geo)
         : false;
-    const vpnDetected = vpnResult.detected === true;
+    const vpnDetected = vpnResult.isVpn;
 
     const riskResult = computeRiskScore({
       deviceKnown: decision.kind === "proceed",

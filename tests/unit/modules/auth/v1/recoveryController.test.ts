@@ -89,7 +89,7 @@ describe("modules/auth/v1/recoveryController", () => {
       expect(email[0]).toBe("victim@test.com");
       expect(email[1]).toBe("Reset your Aurex password");
       const body = email[2] as string;
-      expect(body).toContain("http://localhost:9000/auth/recover?token=");
+      expect(body).toContain("http://localhost:9000/api/v1/auth/recover/validate?token=");
 
       // The token inside the email is the RAW form; the DB stored sha256 only.
       const rawFromEmail = body.match(/token=([A-Za-z0-9_-]+)/)?.[1] ?? "";

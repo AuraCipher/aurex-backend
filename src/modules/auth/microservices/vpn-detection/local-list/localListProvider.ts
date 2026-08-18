@@ -1,5 +1,6 @@
 import fs from "fs/promises";
-import { config } from "../config/config";
+import { config } from "../../../../../shared/config/config";
+import type { VpnDetector, VpnDetectionResult } from "../contract";
 
 /**
  * VPN / datacenter IP detection (Phase D).
@@ -197,3 +198,23 @@ export async function checkVpnIp(
     return { detected: null, source: null };
   }
 }
+
+/**
+ * Local-list provider instance satisfying the vpn-detection category contract.
+ * Wraps the Prompt-8 X4BNet CIDR + optional ASN logic without behavior change;
+ * the mapping below is the only translation layer.
+ */
+export const localListVpnProvider: VpnDetector = {
+  async detect(ip: string, asn?: string | null): Promise<VpnDetectionResult> {
+    const result = await checkVpnIp(ip, asn ?? null);
+    if (result.detected === true) {
+      // Static known-range hits are high-confidence (1.0 CIDR / 0.9 ASN).
+      return {
+        isVpn: true,
+        confidence: result.source === "cidr" ? 1.0 : 0.9,
+        source: "local-list",
+      };
+    }
+    return { isVpn: false, confidence: 0, source: "none" };
+  },
+};

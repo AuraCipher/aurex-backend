@@ -181,9 +181,8 @@ describe("shared/device/trustedDeviceService", () => {
   it("linkSessionToDevice resolves the session id, upserts the device and records the link idempotently", async () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [{ id: "sess-1" }] }) // session token → id
-      .mockResolvedValueOnce({ rowCount: 1 }) // demote peers (is_current = FALSE)
+      .mockResolvedValueOnce({ rows: [DEVICE_ROW] }) // findTrustedDevice → id 5 (trusted, Prompt-7 gate)
       .mockResolvedValueOnce({ rowCount: 1 }) // trusted_devices UPSERT
-      .mockResolvedValueOnce({ rows: [DEVICE_ROW] }) // findTrustedDevice → id 5
       .mockResolvedValueOnce({ rowCount: 1 }); // device_session_links INSERT
     const { linkSessionToDevice } = await import("../../../../src/shared/device/trustedDeviceService");
 
@@ -208,9 +207,8 @@ describe("shared/device/trustedDeviceService", () => {
     // (UNIQUE(trusted_device_id, session_id) + ON CONFLICT DO NOTHING swallow it).
     mockQuery
       .mockResolvedValueOnce({ rows: [{ id: "sess-1" }] })
-      .mockResolvedValueOnce({ rowCount: 1 })
-      .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rows: [DEVICE_ROW] })
+      .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rowCount: 1 });
     await linkSessionToDevice(1, "fp-abc", "9.9.9.9", GEO, "raw-session-token");
 

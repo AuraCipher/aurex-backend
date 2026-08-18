@@ -117,12 +117,12 @@ describe("modules/auth/v1/stepUpController", () => {
     (await import("../../../../../src/modules/auth/v1/stepUpController")).verifyStepUp;
 
   it("verifies the OTP, trusts the device (UPSERT) and mints a session", async () => {
-    // login_otps SELECT · consume · user SELECT · is_current demote · UPSERT
+    mockReq.body.trustDevice = true; // Prompt-7 contract: explicit trust opt-in
+    // login_otps SELECT · consume · user SELECT · trusted_devices UPSERT
     mockQuery
       .mockResolvedValueOnce({ rows: [stepUpRow()] })
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rows: [user()] })
-      .mockResolvedValueOnce({ rowCount: 0 }) // demote peers (is_current=FALSE)
       .mockResolvedValueOnce({ rowCount: 1 });
 
     const verifyStepUp = await importVerify();

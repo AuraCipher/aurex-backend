@@ -195,6 +195,9 @@ const _config = {
   // When unset, VPN signal degrades to "absent" (never blocks as false-positive).
   vpn_datacenter_list_path: process.env.VPN_DATACENTER_LIST_PATH,
   vpn_only_list_path: process.env.VPN_ONLY_LIST_PATH,
+  // IPQualityScore API key for the vpn-detection ipqs fallback provider.
+  // Absent → hybrid detector degrades to local-list-only (no network calls).
+  ipqs_api_key: process.env.IPQS_API_KEY,
   // Optional ASN numbers flagged as VPN/proxy (requires GeoIP-ASN mmdb).
   vpn_known_asns: new Set(
     (process.env.VPN_KNOWN_ASNS || "")

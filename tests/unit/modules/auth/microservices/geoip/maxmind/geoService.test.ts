@@ -8,7 +8,7 @@ const { mockConfig, mockOpen } = vi.hoisted(() => ({
   mockOpen: vi.fn(),
 }));
 
-vi.mock("../../../../src/shared/config/config", () => ({ config: mockConfig }));
+vi.mock("../../../../../../../src/shared/config/config", () => ({ config: mockConfig }));
 vi.mock("maxmind", () => ({
   default: { open: mockOpen },
   open: mockOpen,
@@ -19,7 +19,7 @@ vi.mock("maxmind", () => ({
 // fresh module instance (resetModules) to keep the lazy-cache deterministic.
 async function load() {
   vi.resetModules();
-  return import("../../../../src/shared/device/geoService");
+  return import("../../../../../../../src/modules/auth/microservices/geoip/maxmind/geoService");
 }
 
 const EMPTY = { lat: null, lon: null, city: null, country: null, asn: null };

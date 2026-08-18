@@ -235,7 +235,7 @@ describe("shared/config/productionGate", () => {
 
   it("blocks a missing GeoIP database while device memory is enabled", async () => {
     const errors = await errorsFor(() => {
-      delete process.env.GEOIP_MMDB_PATH;
+      process.env.GEOIP_MMDB_PATH = "";
     });
     expect(errors.some((e) => e.includes("GEOIP_MMDB_PATH"))).toBe(true);
   });
@@ -244,7 +244,7 @@ describe("shared/config/productionGate", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const errors = await errorsFor(() => {
-        delete process.env.GEOIP_MMDB_PATH;
+        process.env.GEOIP_MMDB_PATH = "";
         process.env.LOGIN_DEVICE_MEMORY_ENABLED = "0";
       });
       expect(errors).toEqual([]);
