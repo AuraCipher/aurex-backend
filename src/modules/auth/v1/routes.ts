@@ -13,7 +13,7 @@ import {
   recoverConsumeLimiter,
 } from "./authRateLimit";
 import { validateRequest } from "./signUp/validateRequestMiddleWare";
-import { disposableEmailCheck } from "./signUp/disposableEmailMiddleware";
+import { emailReputationCheck } from "./signUp/emailReputationMiddleware";
 import { breachedPasswordCheck } from "./signUp/breachedPasswordMiddleware";
 import { ageGate } from "./signUp/ageGateMiddleware";
 import { loginUser } from "./loginController";
@@ -125,7 +125,7 @@ authRouter.post(
   registerLimiter,
   startValidator(),
   validateRequest,
-  disposableEmailCheck,
+  emailReputationCheck,
   startRegistration
 );
 

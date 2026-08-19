@@ -208,6 +208,12 @@ const _config = {
   // fallback; the only provider exposing the voip/disposable signal.
   // Absent → skipped.
   omkarcloud_api_key: process.env.OMKARCLOUD_API_KEY,
+  // Abstract API (Email Reputation) key — fallback for inconclusive local
+  // email checks (free tier: 1 request/sec). Absent → skipped.
+  abstract_email_api_key: process.env.ABSTRACT_EMAIL_API_KEY,
+  // Deep Email Validator SMTP probe — OFF by default (connects to the
+  // target mail server: slow, greylisting-prone). Opt in explicitly.
+  email_reputation_enable_smtp: process.env.EMAIL_REPUTATION_ENABLE_SMTP === "true",
   // Optional ASN numbers flagged as VPN/proxy (requires GeoIP-ASN mmdb).
   vpn_known_asns: new Set(
     (process.env.VPN_KNOWN_ASNS || "")
