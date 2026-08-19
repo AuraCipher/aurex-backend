@@ -200,7 +200,14 @@ const _config = {
   proxycheck_api_key: process.env.PROXYCHECK_API_KEY,
   // Abstract API (IP Geolocation) key — secondary API fallback, only called
   // when ProxyCheck is unavailable/exhausted. Absent → provider skipped.
-  abstract_api_key: process.env.ABSTRACT_API_KEY,
+  abstract_ip_api_key: process.env.ABSTRACT_IP_API_KEY,
+  // Abstract API (Phone Validation) key — primary API fallback for the
+  // phone-intelligence category (free tier: 1 request/sec). Absent → skipped.
+  abstract_phone_api_key: process.env.ABSTRACT_PHONE_API_KEY,
+  // omkarcloud carrier-lookup API key — secondary phone-intelligence
+  // fallback; the only provider exposing the voip/disposable signal.
+  // Absent → skipped.
+  omkarcloud_api_key: process.env.OMKARCLOUD_API_KEY,
   // Optional ASN numbers flagged as VPN/proxy (requires GeoIP-ASN mmdb).
   vpn_known_asns: new Set(
     (process.env.VPN_KNOWN_ASNS || "")

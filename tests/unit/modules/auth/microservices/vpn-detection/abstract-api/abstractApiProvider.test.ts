@@ -11,7 +11,7 @@ describe("modules/auth/microservices/vpn-detection/abstract-api (Abstract API pr
 
   async function loadProvider(opts: { key?: string } = {}) {
     vi.doMock("../../../../../../../src/shared/config/config", () => ({
-      config: { abstract_api_key: opts.key ?? "abc123def456" },
+      config: { abstract_ip_api_key: opts.key ?? "abc123def456" },
     }));
     const mod = await import(
       "../../../../../../../src/modules/auth/microservices/vpn-detection/abstract-api/abstractApiProvider"

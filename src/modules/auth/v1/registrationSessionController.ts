@@ -6,6 +6,7 @@ import { sendSms } from "../../../shared/config/smsService";
 import { issueSessionOtp, verifySessionOtp } from "../../../shared/config/registrationOtpService";
 import { computeDeviceFingerprint } from "../../../shared/device/deviceFingerprint";
 import { clientIp } from "../../../shared/device/requestIp";
+import { phoneIntelligence } from "../microservices";
 import {
   createRegistrationSession,
   getActiveSession,
@@ -173,6 +174,22 @@ const phoneStep = async (
 
     const phone = normalizePhone(phone_number);
     await savePhone(registration_session_id, phone);
+
+    // Phone intelligence (disposable/VOIP signal) — NON-BLOCKING for now:
+    // verdict is logged + cached at prefix level; registration continues
+    // regardless. Revisit blocking once the signal has real data behind it.
+    try {
+      const intel = await phoneIntelligence.check(phone);
+      if (intel.source !== "none") {
+        console.info(
+          `[phone-intel] prefix=${phone.replace(/\D/g, "").slice(0, 6)} ` +
+            `disposable=${intel.isDisposable} lineType=${intel.lineType} ` +
+            `confidence=${intel.confidence} source=${intel.source}`
+        );
+      }
+    } catch {
+      // Never let an intelligence outage block the phone step.
+    }
 
     const code = await issueSessionOtp(session.id, "phone", phone);
     await sendSms(phone, code);

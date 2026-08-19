@@ -39,7 +39,7 @@ export interface AbstractApiDetector {
 
 export const abstractApiVpnProvider: AbstractApiDetector = {
   async detect(ip: string) {
-    const key = config.abstract_api_key;
+    const key = config.abstract_ip_api_key;
     if (!key) {
       return { isVpn: false, confidence: 0, source: "none" };
     }

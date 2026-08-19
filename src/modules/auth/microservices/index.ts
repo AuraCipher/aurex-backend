@@ -11,10 +11,12 @@ import { maxmindGeoIpProvider } from "./geoip/maxmind/geoService";
 import { turnstileCaptchaProvider } from "./captcha/turnstile/turnstileService";
 import { hibpBreachCheckProvider } from "./breach-check/hibp/pwnedPasswords";
 import { vpnDetector as vpnDetectorInstance } from "./vpn-detection";
+import { phoneIntelligence as phoneIntelligenceInstance } from "./phone-intelligence";
 import type { GeoIpProvider } from "./geoip/contract";
 import type { CaptchaProvider } from "./captcha/contract";
 import type { BreachCheckProvider } from "./breach-check/contract";
 import type { VpnDetector } from "./vpn-detection/contract";
+import type { PhoneIntelligenceProvider } from "./phone-intelligence/contract";
 
 /** GeoIP resolution (MaxMind GeoLite2). */
 export const geoip: GeoIpProvider = maxmindGeoIpProvider;
@@ -31,6 +33,13 @@ export const breachCheck: BreachCheckProvider = hibpBreachCheckProvider;
  */
 export const vpnDetector: VpnDetector = vpnDetectorInstance;
 
+/**
+ * Phone intelligence — hybrid: self-learning local cache first (free), then
+ * Abstract Phone Validation (primary), omkarcloud (secondary; sole source of
+ * the voip/disposable positive). Non-blocking signal — log-only for now.
+ */
+export const phoneIntelligence: PhoneIntelligenceProvider = phoneIntelligenceInstance;
+
 // Contract types (for callers that need the shapes, e.g. trustedDeviceService).
 export type { GeoLookup, GeoIpProvider } from "./geoip/contract";
 export type {
@@ -42,3 +51,8 @@ export type {
   VpnDetector,
   VpnDetectionResult,
 } from "./vpn-detection/contract";
+export type {
+  PhoneIntelligenceProvider,
+  PhoneIntelligenceResult,
+  PhoneLineType,
+} from "./phone-intelligence/contract";
