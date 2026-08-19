@@ -65,6 +65,8 @@ import {
   recoverRequestValidator,
   recoverConsumeValidator,
 } from "./recoveryValidators";
+import { getSecurityActivityController } from "./securityActivityController";
+import { securityActivityValidator } from "./securityActivityValidators";
 
 const authRouter = Router();
 
@@ -194,6 +196,16 @@ authRouter.post(
   recoverConsumeValidator(),
   validateRequest,
   consumeRecovery
+);
+
+// GET /activity/security — the current user's own security activity feed
+// (privacy-safe projection: no raw IP/device/metadata/risk fields).
+authRouter.get(
+  "/activity/security",
+  jwtTokenVerifier,
+  securityActivityValidator(),
+  validateRequest,
+  getSecurityActivityController
 );
 
 export default authRouter;

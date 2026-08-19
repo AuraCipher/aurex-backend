@@ -6,10 +6,13 @@ import * as AdminVaultController from "./vaults/AdminVaultController";
 import * as AdminNoteController from "./notes/AdminNoteController";
 import * as AdminTelemetryController from "./telemetry/AdminTelemetryController";
 import * as AdminStepUpController from "./stepUp/AdminStepUpController";
+import * as AdminActivityController from "./activity/AdminActivityController";
+import { adminActivityValidator } from "./activity/AdminActivityValidators";
 import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
 import { isAdmin } from "../../../middlewares/isAdminMiddleware";
 import { adminLimiter, adminStepUpLimiter } from "./adminRateLimit";
 import { requireAdminStepUp } from "./stepUp/requireAdminStepUp";
+import { validateRequest } from "../../auth/v1/signUp/validateRequestMiddleWare";
 
 const adminRouter = Router();
 
@@ -61,6 +64,17 @@ adminRouter.get("/data/chats", ...adminData, AdminChatController.getAllChatsData
 adminRouter.get("/data/chats/:id/messages", ...adminData, AdminChatController.getChatMessages);
 adminRouter.get("/data/vaults", ...adminData, AdminVaultController.getAllVaultsData);
 adminRouter.get("/data/notes", ...adminData, AdminNoteController.getAllNotesData);
+
+// Full activity log — exposes raw ip/device/metadata/risk data, so it sits
+// behind the same adminData (jwt + isAdmin + limiter + step-up) guard as
+// every /data/* route.
+adminRouter.get(
+  "/activity",
+  ...adminData,
+  adminActivityValidator(),
+  validateRequest,
+  AdminActivityController.getActivity
+);
 
 // L9 step-up (admin 2FA). These two MINT the session marker, so they run the
 // admin limiter + the tighter step-up limiter but NOT requireAdminStepUp.
