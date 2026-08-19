@@ -1,13 +1,16 @@
 /**
  * vpn-detection category root — hybrid detector.
  *
- * local-list first (instant, free, no network), IPQS fallback ONLY on a local
- * miss. The ipqs provider self-degrades when IPQS_API_KEY is absent, so the
- * whole category degrades to local-list-only without throwing or crashing.
+ * Chain per request: local-list first (instant, free, no network); on a local
+ * miss → ProxyCheck.io (primary API fallback) → Abstract API (secondary) →
+ * `none` degrade. Both API providers self-degrade when their key is absent
+ * or their circuit breaker is hot, so the whole category never throws and
+ * never blocks a login due to a third-party outage.
  */
 
 import { localListVpnProvider } from "./local-list/localListProvider";
-import { ipqsVpnProvider } from "./ipqs/ipqsProvider";
+import { proxyCheckVpnProvider } from "./proxycheck/proxycheckProvider";
+import { abstractApiVpnProvider } from "./abstract-api/abstractApiProvider";
 import type { VpnDetector, VpnDetectionResult } from "./contract";
 
 const detector: VpnDetector = {
@@ -16,8 +19,15 @@ const detector: VpnDetector = {
     if (local.isVpn) {
       return local;
     }
-    // Local miss → quota-conscious fallback (no-op when key absent).
-    return ipqsVpnProvider.detect(ip);
+    // Local miss → ProxyCheck.io primary (no-op when key absent / breaker hot).
+    // A "proxycheck" source = the query succeeded (positive OR valid negative);
+    // "none" = provider unavailable → fall through to Abstract API.
+    const proxyCheck = await proxyCheckVpnProvider.detect(ip);
+    if (proxyCheck.source === "proxycheck") {
+      return proxyCheck;
+    }
+    // ProxyCheck unavailable → Abstract API secondary, then clean degrade.
+    return abstractApiVpnProvider.detect(ip);
   },
 };
 

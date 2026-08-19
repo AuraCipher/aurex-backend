@@ -26,8 +26,8 @@ export const captcha: CaptchaProvider = turnstileCaptchaProvider;
 export const breachCheck: BreachCheckProvider = hibpBreachCheckProvider;
 
 /**
- * VPN detection — hybrid: local X4BNet CIDR list first, IPQS fallback on a
- * local miss (degrades to local-list-only when IPQS_API_KEY is absent).
+ * VPN detection — hybrid: local X4BNet CIDR list first, ProxyCheck.io primary
+ * API fallback, Abstract API secondary (both self-degrade when keys are absent).
  */
 export const vpnDetector: VpnDetector = vpnDetectorInstance;
 

@@ -96,7 +96,9 @@ describe("shared/config/productionGate", () => {
   it("assertProductionConfig throws and lists every problem at once", async () => {
     applyCleanProductionEnv();
     process.env.JWT_SECRET = "tooshort";
-    delete process.env.TRUST_PROXY;
+    // Empty string (not delete): dotenv never overwrites an existing var, so
+    // this stays unset for the gate instead of being re-injected from .env.
+    process.env.TRUST_PROXY = "";
     process.env.EMAIL_DELIVERY_MODE = "console";
 
     const { assertProductionConfig } = await loadGate();
@@ -171,7 +173,9 @@ describe("shared/config/productionGate", () => {
   // ── Condition 3: TRUST_PROXY must be explicit ─────────────────────────────
   it("blocks an unset TRUST_PROXY", async () => {
     const errors = await errorsFor(() => {
-      delete process.env.TRUST_PROXY;
+      // Empty string (not delete): dotenv never overwrites an existing var, so
+      // this stays unset for the gate instead of being re-injected from .env.
+      process.env.TRUST_PROXY = "";
     });
     expect(errors.some((e) => e.includes("TRUST_PROXY is not set"))).toBe(true);
   });
