@@ -64,6 +64,20 @@ describe("modules/auth/microservices/phone-intelligence/omkarcloud (omkarcloud p
     expect(getOmkarcloudCallCount()).toBe(1);
   });
 
+  it("line_type fixedvoip → normalized to voip, isDisposable TRUE (live-API variant)", async () => {
+    const { omkarcloudPhoneProvider } = await loadProvider();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ is_valid_number: true, line_type: "fixedvoip" }),
+    });
+    expect(await omkarcloudPhoneProvider.check("+14082292600")).toEqual({
+      isDisposable: true,
+      lineType: "voip",
+      confidence: 1,
+      source: "omkarcloud",
+    });
+  });
+
   it("line_type mobile → valid negative", async () => {
     const { omkarcloudPhoneProvider } = await loadProvider();
     fetchMock.mockResolvedValue({

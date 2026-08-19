@@ -2,11 +2,12 @@
  * omkarcloud carrier-lookup API — secondary phone-intelligence fallback.
  * Only called when Abstract is unavailable / rate-limited / quota-exhausted.
  *
- * Contract (verified against the repo README):
+ * Contract (verified against the repo README + live API):
  *   GET https://carrier-lookup-api.omkar.cloud/lookup?phone=+<e164>
  *   Header: API-Key: <KEY>
- *   200 → { is_valid_number, line_type: "mobile"|"landline"|"voip",
- *           carrier, phone_number, national_format, country_code, ... }
+ *   200 → { is_valid_number, line_type, carrier, phone_number, ... }
+ *   Live line_type vocabulary includes "mobile", "landline", "voip",
+ *   "fixedvoip" and more — any *voip variant is the disposable signal.
  *   401 invalid key; 429 rate limit.
  *
  * THIS provider is the only source of the disposable positive: line_type
@@ -53,10 +54,15 @@ export const omkarcloudPhoneProvider: OmkarcloudDetector = {
         line_type?: unknown;
         is_valid_number?: unknown;
       };
-      const lineType = typeof body.line_type === "string"
-        ? (body.line_type.toLowerCase() as "mobile" | "landline" | "voip")
-        : "unknown";
-      const isVoip = lineType === "voip";
+      const raw = typeof body.line_type === "string" ? body.line_type.toLowerCase() : "";
+      const isVoip = raw === "voip" || raw === "fixedvoip" || raw.endsWith("voip");
+      const lineType: "mobile" | "landline" | "voip" | "unknown" = isVoip
+        ? "voip"
+        : raw === "mobile"
+          ? "mobile"
+          : raw === "landline"
+            ? "landline"
+            : "unknown";
       const valid = body.is_valid_number === true;
       return {
         isDisposable: isVoip,

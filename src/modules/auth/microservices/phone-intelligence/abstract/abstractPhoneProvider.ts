@@ -1,12 +1,18 @@
 /**
- * Abstract Phone Validation — primary API fallback for phone-intelligence.
+ * Abstract Phone Intelligence — primary API fallback for phone-intelligence.
  *
- * Contract (verified against Abstract's live docs):
- *   GET https://phonevalidation.abstractapi.com/v1/?api_key={KEY}&phone={n}
- *   200 → { phone, valid, format, country, location, type, carrier }
- *   type ∈ Landline | Mobile | Satellite | Premium | Paging | Special |
- *         Toll_Free | Unknown   (NO voip / NO disposable field — positives
- *         cannot come from this provider; it contributes lineType only)
+ * Contract (verified against Abstract's live docs + live probe):
+ *   GET https://phoneintelligence.abstractapi.com/v1/?api_key={KEY}&phone={n}
+ *   200 → {
+ *     phone_carrier.line_type   mobile|landline|voip|toll_free|personal|pager|unknown
+ *     phone_validation.is_valid bool, .is_voip bool, .line_status active|inactive
+ *     phone_risk.is_disposable  bool, .risk_level low|medium|high,
+ *                              .is_abuse_detected bool
+ *     phone_location / phone_messaging / phone_breaches ...
+ *   }
+ *   NOTE: unlike the legacy Phone Validation API, the Intelligence API DOES
+ *   expose is_voip + is_disposable — Abstract can now contribute positive
+ *   disposable verdicts (confidence 1.0).
  *   Errors: 401 bad key; 422 quota reached; 429 rate limit; 500/503.
  *
  * Rate limiting: docs state free plans are limited to 1 request/second.
@@ -55,7 +61,7 @@ function scheduleCall(fn: () => Promise<unknown>): Promise<unknown> {
 export interface AbstractPhoneDetector {
   check(phoneNumber: string): Promise<{
     isDisposable: boolean;
-    lineType: "mobile" | "landline" | "unknown";
+    lineType: "mobile" | "landline" | "voip" | "unknown";
     confidence: number;
     source: "abstract" | "none";
   }>;
@@ -75,7 +81,7 @@ export const abstractPhoneProvider: AbstractPhoneDetector = {
         const digits = phoneNumber.replace(/\D/g, "");
         callCount += 1;
         const res = await fetch(
-          `https://phonevalidation.abstractapi.com/v1/?api_key=${encodeURIComponent(
+          `https://phoneintelligence.abstractapi.com/v1/?api_key=${encodeURIComponent(
             key
           )}&phone=${encodeURIComponent(digits)}`
         );
@@ -86,16 +92,27 @@ export const abstractPhoneProvider: AbstractPhoneDetector = {
         if (!res.ok) {
           return { isDisposable: false, lineType: "unknown", confidence: 0, source: "none" };
         }
-        const body = (await res.json()) as { valid?: unknown; type?: unknown };
-        const type = typeof body.type === "string" ? body.type.toLowerCase() : "";
-        let lineType: "mobile" | "landline" | "unknown" = "unknown";
-        if (type === "mobile") lineType = "mobile";
-        else if (type === "landline") lineType = "landline";
-        const valid = body.valid === true;
+        const body = (await res.json()) as {
+          phone_carrier?: { line_type?: unknown };
+          phone_validation?: { is_valid?: unknown; is_voip?: unknown };
+          phone_risk?: { is_disposable?: unknown };
+        };
+        const rawType =
+          typeof body.phone_carrier?.line_type === "string"
+            ? body.phone_carrier.line_type.toLowerCase()
+            : "";
+        let lineType: "mobile" | "landline" | "voip" | "unknown" = "unknown";
+        if (rawType === "mobile") lineType = "mobile";
+        else if (rawType === "landline") lineType = "landline";
+        else if (rawType === "voip") lineType = "voip";
+        const isValid = body.phone_validation?.is_valid === true;
+        const isVoip = body.phone_validation?.is_voip === true;
+        const isDisposable =
+          body.phone_risk?.is_disposable === true || isVoip || lineType === "voip";
         return {
-          isDisposable: false,
+          isDisposable,
           lineType,
-          confidence: valid && lineType !== "unknown" ? 0.5 : 0,
+          confidence: isDisposable ? 1 : isValid && lineType !== "unknown" ? 0.5 : 0,
           source: "abstract" as const,
         };
       } catch {
@@ -103,7 +120,7 @@ export const abstractPhoneProvider: AbstractPhoneDetector = {
       }
     }) as Promise<{
       isDisposable: boolean;
-      lineType: "mobile" | "landline" | "unknown";
+      lineType: "mobile" | "landline" | "voip" | "unknown";
       confidence: number;
       source: "abstract" | "none";
     }>;

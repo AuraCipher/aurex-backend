@@ -198,10 +198,10 @@ const _config = {
   // ProxyCheck.io API key — primary API fallback for the vpn-detection
   // hybrid chain (free tier: 1,000 queries/day). Absent → provider skipped.
   proxycheck_api_key: process.env.PROXYCHECK_API_KEY,
-  // Abstract API (IP Geolocation) key — secondary API fallback, only called
+  // Abstract API (IP Intelligence) key — secondary API fallback, only called
   // when ProxyCheck is unavailable/exhausted. Absent → provider skipped.
   abstract_ip_api_key: process.env.ABSTRACT_IP_API_KEY,
-  // Abstract API (Phone Validation) key — primary API fallback for the
+  // Abstract API (Phone Intelligence) key — primary API fallback for the
   // phone-intelligence category (free tier: 1 request/sec). Absent → skipped.
   abstract_phone_api_key: process.env.ABSTRACT_PHONE_API_KEY,
   // omkarcloud carrier-lookup API key — secondary phone-intelligence

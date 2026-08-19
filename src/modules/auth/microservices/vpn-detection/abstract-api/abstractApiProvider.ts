@@ -1,12 +1,15 @@
 /**
- * Abstract API (IP Geolocation) secondary fallback provider for the
+ * Abstract API (IP Intelligence) secondary fallback provider for the
  * vpn-detection category. Only called when the local list misses AND the
  * ProxyCheck.io primary fallback failed (network error, rate-limited, or
  * daily quota exhausted).
  *
- * Contract (verified against Abstract API's live docs):
- *   GET https://ipgeolocation.abstractapi.com/v1/?api_key={KEY}&ip_address={ip}
- *   200 → { "security": { "is_vpn": bool }, ... }   (is_vpn covers VPN or proxy)
+ * Contract (verified against Abstract's live docs + live probe):
+ *   GET https://ip-intelligence.abstractapi.com/v1/?api_key={KEY}&ip_address={ip}
+ *   200 → { "security": { "is_vpn": bool, "is_proxy": bool, "is_tor": bool,
+ *     "is_hosting": bool, "is_relay": bool, "is_mobile": bool,
+ *     "is_abuse": bool }, "asn": {...}, "location": {...}, ... }
+ *   Any of is_vpn / is_proxy / is_tor → anonymous/untrusted traffic → isVpn.
  *   422 → quota reached (free plans); 429 → rate limit; 401 → bad key.
  *
  * Self-degrades to `{ isVpn: false, confidence: 0, source: "none" }` when the
@@ -49,7 +52,7 @@ export const abstractApiVpnProvider: AbstractApiDetector = {
     try {
       callCount += 1;
       const res = await fetch(
-        `https://ipgeolocation.abstractapi.com/v1/?api_key=${encodeURIComponent(
+        `https://ip-intelligence.abstractapi.com/v1/?api_key=${encodeURIComponent(
           key
         )}&ip_address=${encodeURIComponent(ip)}`
       );
@@ -62,8 +65,13 @@ export const abstractApiVpnProvider: AbstractApiDetector = {
         // 401 / 500 / 503 etc. — transient or auth failure, no breaker.
         return { isVpn: false, confidence: 0, source: "none" };
       }
-      const body = (await res.json()) as { security?: { is_vpn?: unknown } };
-      const isVpn = body.security?.is_vpn === true;
+      const body = (await res.json()) as {
+        security?: { is_vpn?: unknown; is_proxy?: unknown; is_tor?: unknown };
+      };
+      const isVpn =
+        body.security?.is_vpn === true ||
+        body.security?.is_proxy === true ||
+        body.security?.is_tor === true;
       return { isVpn, confidence: isVpn ? 1 : 0, source: "abstract-api" as const };
     } catch {
       return { isVpn: false, confidence: 0, source: "none" };

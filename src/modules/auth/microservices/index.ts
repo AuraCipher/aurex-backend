@@ -37,8 +37,9 @@ export const vpnDetector: VpnDetector = vpnDetectorInstance;
 
 /**
  * Phone intelligence — hybrid: self-learning local cache first (free), then
- * Abstract Phone Validation (primary), omkarcloud (secondary; sole source of
- * the voip/disposable positive). Non-blocking signal — log-only for now.
+ * Abstract Phone Intelligence (primary; voip/disposable/risk signals),
+ * omkarcloud (secondary voip/disposable confirmation). Non-blocking signal —
+ * log-only for now.
  */
 export const phoneIntelligence: PhoneIntelligenceProvider = phoneIntelligenceInstance;
 

@@ -4,13 +4,14 @@
  * One shared interface every phone-intelligence provider must satisfy. The
  * hybrid root (`phoneIntelligence` in ../microservices) checks the local
  * self-learning cache first (free, zero network), then falls back to the
- * Abstract Phone Validation → omkarcloud API chain on a cache miss.
+ * Abstract Phone Intelligence → omkarcloud API chain on a cache miss.
  *
- * NOTE (verified against live provider docs): Abstract's phone API exposes no
- * voip/disposable field — its `type` values are Landline/Mobile/Satellite/
- * Premium/Paging/Special/Toll_Free/Unknown — so positive disposable verdicts
- * can only come from the omkarcloud provider's `voip` line type. Abstract
- * contributes lineType + validity as the primary fallback.
+ * NOTE (verified against live provider docs): Abstract's Phone Intelligence
+ * API exposes `phone_carrier.line_type` (mobile/landline/voip/toll_free/
+ * personal/pager/unknown) plus explicit `phone_validation.is_voip` and
+ * `phone_risk.is_disposable` flags — Abstract CAN contribute positive
+ * disposable verdicts (confidence 1.0). The omkarcloud provider remains the
+ * secondary fallback and confirms `voip` line types independently.
  */
 
 export type PhoneLineType = "mobile" | "landline" | "voip" | "unknown";

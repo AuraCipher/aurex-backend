@@ -31,17 +31,20 @@ describe("modules/auth/microservices/vpn-detection/abstract-api (Abstract API pr
     expect(getAbstractApiCallCount()).toBe(0);
   });
 
-  it("real request shape: ipgeolocation.abstractapi.com/v1/?api_key=..&ip_address=..", async () => {
+  it("real request shape: ip-intelligence.abstractapi.com/v1/?api_key=..&ip_address=..", async () => {
     const { abstractApiVpnProvider } = await loadProvider();
     fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ ip_address: "166.171.248.255", security: { is_vpn: false } }),
+      json: async () => ({
+        ip_address: "166.171.248.255",
+        security: { is_vpn: false, is_proxy: false, is_tor: false },
+      }),
     });
     await abstractApiVpnProvider.detect("166.171.248.255");
     const url = String(fetchMock.mock.calls[0]![0]);
     expect(url).toBe(
-      "https://ipgeolocation.abstractapi.com/v1/?api_key=abc123def456&ip_address=166.171.248.255"
+      "https://ip-intelligence.abstractapi.com/v1/?api_key=abc123def456&ip_address=166.171.248.255"
     );
   });
 
@@ -50,7 +53,10 @@ describe("modules/auth/microservices/vpn-detection/abstract-api (Abstract API pr
     fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ ip_address: "166.171.248.255", security: { is_vpn: true } }),
+      json: async () => ({
+        ip_address: "166.171.248.255",
+        security: { is_vpn: true, is_proxy: false, is_tor: false },
+      }),
     });
     expect(await abstractApiVpnProvider.detect("166.171.248.255")).toEqual({
       isVpn: true,
@@ -60,12 +66,49 @@ describe("modules/auth/microservices/vpn-detection/abstract-api (Abstract API pr
     expect(getAbstractApiCallCount()).toBe(1);
   });
 
-  it("security.is_vpn:false → valid negative, confidence 0", async () => {
+  it("security.is_proxy:true → isVpn true (proxy counts as untrusted traffic)", async () => {
     const { abstractApiVpnProvider } = await loadProvider();
     fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ ip_address: "166.171.248.255", security: { is_vpn: false } }),
+      json: async () => ({
+        ip_address: "166.171.248.255",
+        security: { is_vpn: false, is_proxy: true, is_tor: false },
+      }),
+    });
+    expect(await abstractApiVpnProvider.detect("166.171.248.255")).toEqual({
+      isVpn: true,
+      confidence: 1,
+      source: "abstract-api",
+    });
+  });
+
+  it("security.is_tor:true → isVpn true", async () => {
+    const { abstractApiVpnProvider } = await loadProvider();
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        ip_address: "166.171.248.255",
+        security: { is_vpn: false, is_proxy: false, is_tor: true },
+      }),
+    });
+    expect(await abstractApiVpnProvider.detect("166.171.248.255")).toEqual({
+      isVpn: true,
+      confidence: 1,
+      source: "abstract-api",
+    });
+  });
+
+  it("security all false → valid negative, confidence 0", async () => {
+    const { abstractApiVpnProvider } = await loadProvider();
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        ip_address: "166.171.248.255",
+        security: { is_vpn: false, is_proxy: false, is_tor: false },
+      }),
     });
     expect(await abstractApiVpnProvider.detect("166.171.248.255")).toEqual({
       isVpn: false,

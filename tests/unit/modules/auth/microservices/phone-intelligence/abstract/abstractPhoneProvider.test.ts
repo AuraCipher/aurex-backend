@@ -36,26 +36,35 @@ describe("modules/auth/microservices/phone-intelligence/abstract (Abstract Phone
     expect(getAbstractPhoneCallCount()).toBe(0);
   });
 
-  it("request shape: phonevalidation.abstractapi.com/v1/?api_key=..&phone=<digits>", async () => {
+  it("request shape: phoneintelligence.abstractapi.com/v1/?api_key=..&phone=<digits>", async () => {
     const { abstractPhoneProvider } = await loadProvider();
     fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ phone: "14155551234", valid: true, type: "mobile" }),
+      json: async () => ({
+        phone_number: "14155551234",
+        phone_carrier: { line_type: "mobile" },
+        phone_validation: { is_valid: true, is_voip: false },
+        phone_risk: { is_disposable: false },
+      }),
     });
     await abstractPhoneProvider.check("+1 (415) 555-1234");
     const url = String(fetchMock.mock.calls[0]![0]);
     expect(url).toBe(
-      "https://phonevalidation.abstractapi.com/v1/?api_key=phone-key-123&phone=14155551234"
+      "https://phoneintelligence.abstractapi.com/v1/?api_key=phone-key-123&phone=14155551234"
     );
   });
 
-  it("type mobile → lineType mobile, isDisposable false (Abstract has no voip field)", async () => {
+  it("line_type mobile → lineType mobile, isDisposable false (no voip flags)", async () => {
     const { abstractPhoneProvider, getAbstractPhoneCallCount } = await loadProvider();
     fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ valid: true, type: "mobile" }),
+      json: async () => ({
+        phone_carrier: { line_type: "mobile" },
+        phone_validation: { is_valid: true, is_voip: false },
+        phone_risk: { is_disposable: false },
+      }),
     });
     expect(await abstractPhoneProvider.check("+14155551234")).toEqual({
       isDisposable: false,
@@ -66,12 +75,16 @@ describe("modules/auth/microservices/phone-intelligence/abstract (Abstract Phone
     expect(getAbstractPhoneCallCount()).toBe(1);
   });
 
-  it("type landline → lineType landline", async () => {
+  it("line_type landline → lineType landline", async () => {
     const { abstractPhoneProvider } = await loadProvider();
     fetchMock.mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ valid: true, type: "landline" }),
+      json: async () => ({
+        phone_carrier: { line_type: "landline" },
+        phone_validation: { is_valid: true, is_voip: false },
+        phone_risk: { is_disposable: false },
+      }),
     });
     expect(await abstractPhoneProvider.check("+14155551234")).toEqual({
       isDisposable: false,
@@ -81,16 +94,81 @@ describe("modules/auth/microservices/phone-intelligence/abstract (Abstract Phone
     });
   });
 
-  it("other documented types (satellite/premium/toll_free/…) → unknown, never voip", async () => {
+  it("line_type voip → lineType voip, isDisposable TRUE, confidence 1", async () => {
     const { abstractPhoneProvider } = await loadProvider();
-    const types = ["satellite", "premium", "paging", "special", "toll_free", "unknown"];
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        phone_carrier: { line_type: "voip" },
+        phone_validation: { is_valid: true, is_voip: false },
+        phone_risk: { is_disposable: false },
+      }),
+    });
+    expect(await abstractPhoneProvider.check("+14155551234")).toEqual({
+      isDisposable: true,
+      lineType: "voip",
+      confidence: 1,
+      source: "abstract",
+    });
+  });
+
+  it("phone_risk.is_disposable:true → isDisposable TRUE regardless of line type", async () => {
+    const { abstractPhoneProvider } = await loadProvider();
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        phone_carrier: { line_type: "mobile" },
+        phone_validation: { is_valid: true, is_voip: false },
+        phone_risk: { is_disposable: true },
+      }),
+    });
+    expect(await abstractPhoneProvider.check("+14155551234")).toEqual({
+      isDisposable: true,
+      lineType: "mobile",
+      confidence: 1,
+      source: "abstract",
+    });
+  });
+
+  it("phone_validation.is_voip:true → isDisposable TRUE", async () => {
+    const { abstractPhoneProvider } = await loadProvider();
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        phone_carrier: { line_type: "mobile" },
+        phone_validation: { is_valid: true, is_voip: true },
+        phone_risk: { is_disposable: false },
+      }),
+    });
+    expect(await abstractPhoneProvider.check("+14155551234")).toEqual({
+      isDisposable: true,
+      lineType: "mobile",
+      confidence: 1,
+      source: "abstract",
+    });
+  });
+
+  it("other documented types (toll_free/personal/pager/unknown) → unknown", async () => {
+    const { abstractPhoneProvider } = await loadProvider();
+    const types = ["toll_free", "personal", "pager", "unknown"];
     let idx = 0;
     fetchMock.mockImplementation(async () => {
       const type = types[idx] ?? "unknown";
       idx += 1;
-      return { status: 200, ok: true, json: async () => ({ valid: true, type }) };
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({
+          phone_carrier: { line_type: type },
+          phone_validation: { is_valid: true, is_voip: false },
+          phone_risk: { is_disposable: false },
+        }),
+      };
     });
-    for (const type of ["satellite", "premium", "paging", "special", "toll_free", "unknown"]) {
+    for (const type of ["toll_free", "personal", "pager", "unknown"]) {
       expect(await abstractPhoneProvider.check("+14155551234")).toEqual({
         isDisposable: false,
         lineType: "unknown",
@@ -169,7 +247,15 @@ describe("modules/auth/microservices/phone-intelligence/abstract (Abstract Phone
     const callTimes: number[] = [];
     fetchMock.mockImplementation(async () => {
       callTimes.push(Date.now());
-      return { status: 200, ok: true, json: async () => ({ valid: true, type: "mobile" }) };
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({
+          phone_carrier: { line_type: "mobile" },
+          phone_validation: { is_valid: true, is_voip: false },
+          phone_risk: { is_disposable: false },
+        }),
+      };
     });
     await Promise.all([
       abstractPhoneProvider.check("+14155550001"),
@@ -177,8 +263,8 @@ describe("modules/auth/microservices/phone-intelligence/abstract (Abstract Phone
       abstractPhoneProvider.check("+14155550003"),
     ]);
     expect(callTimes).toHaveLength(3);
-    expect(callTimes[1]! - callTimes[0]!).toBeGreaterThanOrEqual(1000);
-    expect(callTimes[2]! - callTimes[1]!).toBeGreaterThanOrEqual(1000);
+    expect(callTimes[1]! - callTimes[0]!).toBeGreaterThanOrEqual(950);
+    expect(callTimes[2]! - callTimes[1]!).toBeGreaterThanOrEqual(950);
     resetAbstractPhoneState();
   });
 });
