@@ -27,6 +27,7 @@ import {
 import { issueLoginStepUp } from "../../../shared/config/loginOtpService";
 import { sendOtp, sendNotificationEmail } from "../../../shared/config/emailService";
 import { UserRow, mintSession } from "./loginSession";
+import { logEvent } from "../../../shared/activity-log/service";
 
 /**
  * Cost-12 bcrypt hash of a NEVER-used dummy string. When no user matches the
@@ -266,6 +267,17 @@ async function evaluateDevice(
               `If this was not you, your password may be compromised — contact support immediately.`,
             ].join("\n")
           );
+          void logEvent({
+            userId: user.id,
+            eventType: "login.blocked",
+            category: "login",
+            outcome: "blocked",
+            metadata: {
+              device_fingerprint: fp,
+              geoCity: geo.city,
+              geoCountry: geo.country,
+            },
+          });
           return {
             kind: "block",
             error: createHttpError(
@@ -340,6 +352,36 @@ async function handleStepUp(
     );
   }
 
+  void logEvent({
+    userId: user.id,
+    eventType: "login.step_up_required",
+    category: "login",
+    outcome: "attempt",
+    metadata: {
+      device_fingerprint: ctx.fp,
+      geoCity: ctx.geo.city,
+      geoCountry: ctx.geo.country,
+    },
+  });
+  void logEvent({
+    userId: user.id,
+    eventType: "login.new_device",
+    category: "login",
+    outcome: "success",
+    metadata: {
+      device_fingerprint: ctx.fp,
+      geoCity: ctx.geo.city,
+      geoCountry: ctx.geo.country,
+    },
+  });
+  void logEvent({
+    userId: user.id,
+    eventType: "otp.email_send_attempted",
+    category: "otp",
+    outcome: "attempt",
+    metadata: { maskedEmail: maskEmail(user.email) },
+  });
+
   res.status(202).json({
     success: true,
     login_step_up_required: true,
@@ -378,17 +420,38 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
       // distinguish "no such account" by response latency). The result is
       // discarded — the 401 is unconditional for the unknown identifier.
       await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+      void logEvent({
+        userId: null,
+        eventType: "login.failure_account_not_found",
+        category: "login",
+        outcome: "failure",
+        metadata: { identifier },
+      });
       return next(createHttpError(401, "Invalid email, username, or password"));
     }
 
     const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
+      void logEvent({
+        userId: user.id,
+        eventType: "login.failure_bad_password",
+        category: "login",
+        outcome: "failure",
+        metadata: { identifier },
+      });
       return next(createHttpError(401, "Invalid email, username, or password"));
     }
 
     // Blocked-until-verified: unverified accounts may not log in. They must
     // complete /verify-email first (code: email_not_verified).
     if (!user.is_verified) {
+      void logEvent({
+        userId: user.id,
+        eventType: "login.blocked",
+        category: "login",
+        outcome: "blocked",
+        metadata: {},
+      });
       return next(
         createHttpError(
           403,
@@ -403,6 +466,13 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     // flag. Distinct code (account_locked) so clients can tell a lockdown from
     // an impossible-travel block at this request.
     if (user.forced_password_reset) {
+      void logEvent({
+        userId: user.id,
+        eventType: "login.failure_locked",
+        category: "login",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(
           403,
@@ -415,6 +485,13 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     // Phase D: accounts exceeding the per-device registration cap sit in
     // pending_review until an admin approves. Cannot log in until cleared.
     if (user.pending_review) {
+      void logEvent({
+        userId: user.id,
+        eventType: "login.blocked",
+        category: "login",
+        outcome: "blocked",
+        metadata: {},
+      });
       return next(
         createHttpError(
           403,
@@ -427,7 +504,15 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     // Device/location memory gate. Total override allowed via
     // LOGIN_DEVICE_MEMORY_ENABLED=0 (flat legacy login).
     if (!config.login_device_memory_enabled) {
-      return mintSession(user, req, res, next);
+      await mintSession(user, req, res, next);
+      void logEvent({
+        userId: user.id,
+        eventType: "login.success",
+        category: "login",
+        outcome: "success",
+        metadata: { device_fingerprint: computeDeviceFingerprint(req.headers) },
+      });
+      return;
     }
 
     const decision = await evaluateDevice(user, req);
@@ -471,6 +556,17 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
           err instanceof Error ? err.message : String(err)
         )
       );
+      void logEvent({
+        userId: user.id,
+        eventType: "login.blocked",
+        category: "login",
+        outcome: "blocked",
+        metadata: {
+          riskScore: riskResult.score,
+          reasons: riskResult.reasons,
+          vpn_detected: vpnDetected,
+        },
+      });
       return next(
         createHttpError(403, "Login blocked by security assessment.", {
           code: "risk_score_blocked",
@@ -490,6 +586,13 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
           : undefined;
 
       if (!captchaToken) {
+        void logEvent({
+          userId: user.id,
+          eventType: "login.attempt",
+          category: "login",
+          outcome: "attempt",
+          metadata: { riskScore: riskResult.score, reasons: riskResult.reasons },
+        });
         return res.status(202).json({
           success: true,
           captcha_required: true,
@@ -503,6 +606,17 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
         decision.ctx.ip
       );
       if (!captchaResult.success) {
+        void logEvent({
+          userId: user.id,
+          eventType: "login.blocked",
+          category: "login",
+          outcome: "blocked",
+          metadata: {
+            riskScore: riskResult.score,
+            reasons: riskResult.reasons,
+            captcha_error: captchaResult.errorCode,
+          },
+        });
         return next(
           createHttpError(400, "CAPTCHA verification failed. Please try again.", {
             code: "captcha_failed",
@@ -539,6 +653,18 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
     // decision.kind === "proceed"
     await mintSession(user, req, res, next);
 
+    void logEvent({
+      userId: user.id,
+      eventType: "login.success",
+      category: "login",
+      outcome: "success",
+      metadata: {
+        device_fingerprint: decision.ctx.fp,
+        geoCity: decision.ctx.geo.city,
+        geoCountry: decision.ctx.geo.country,
+      },
+    });
+
     // Post-session bookkeeping. The 200 is already flushed at this point, so a
     // bookkeeping failure is logged and never re-enters next(err) (which would
     // try to send a second response). A failed device refresh simply forces a
@@ -568,6 +694,17 @@ const loginUser = async (req: Request, res: Response, next: NextFunction) => {
             alertLink,
           })
         );
+        void logEvent({
+          userId: user.id,
+          eventType: "login.new_location",
+          category: "login",
+          outcome: "success",
+          metadata: {
+            geoCity: decision.ctx.geo.city,
+            geoCountry: decision.ctx.geo.country,
+            device_fingerprint: decision.ctx.fp,
+          },
+        });
       }
     } catch (bookkeepingError) {
       console.error(

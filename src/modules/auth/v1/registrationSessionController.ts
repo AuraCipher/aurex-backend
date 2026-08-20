@@ -20,6 +20,27 @@ import {
   finalizeRegistration,
   normalizePhone,
 } from "./registrationSessionService";
+import { logEvent } from "../../../shared/activity-log/service";
+
+/** `j***@example.com` — mask all but the first 2 chars of the local part. */
+function maskEmail(email: string): string {
+  const at = email.indexOf("@");
+  if (at <= 0) return email;
+  const local = email.slice(0, at);
+  const domain = email.slice(at);
+  const shown = local.slice(0, Math.min(2, local.length));
+  const stars = "*".repeat(Math.max(local.length - shown.length, 1));
+  return `${shown}${stars}${domain}`;
+}
+
+/** `+92******4567` — mask all but the first 2 digits. */
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 0) return phone;
+  const shown = digits.slice(0, 2);
+  const stars = "*".repeat(Math.max(digits.length - 2, 1));
+  return `+${shown}${stars}`;
+}
 
 /**
  * Phase B 7-step registration controllers.
@@ -46,6 +67,21 @@ const startRegistration = async (
     const code = await issueSessionOtp(session.id, "email", session.email);
     await sendOtp(session.email, code);
 
+    void logEvent({
+      userId: null,
+      eventType: "registration.started",
+      category: "registration",
+      outcome: "success",
+      metadata: { email: session.email, ipAddress: ip, deviceId: fp },
+    });
+    void logEvent({
+      userId: null,
+      eventType: "otp.email_send_attempted",
+      category: "otp",
+      outcome: "attempt",
+      metadata: { email: session.email },
+    });
+
     res.status(201).json({
       success: true,
       message: "Registration started. A verification code was sent to your email.",
@@ -71,8 +107,26 @@ const verifyEmailStep = async (
     const session = await getActiveSession(registration_session_id);
     requireStep(session, 2);
 
-    await verifySessionOtp(registration_session_id, "email", session.email, code);
-    await markEmailVerified(registration_session_id);
+    try {
+      await verifySessionOtp(registration_session_id, "email", session.email, code);
+      await markEmailVerified(registration_session_id);
+    } catch (error) {
+      void logEvent({
+        userId: null,
+        eventType: "registration.email_verified",
+        category: "registration",
+        outcome: "failure",
+        metadata: {},
+      });
+      throw error;
+    }
+    void logEvent({
+      userId: null,
+      eventType: "registration.email_verified",
+      category: "registration",
+      outcome: "success",
+      metadata: {},
+    });
 
     res.status(200).json({
       success: true,
@@ -97,6 +151,14 @@ const resendEmailOtpStep = async (
 
     const code = await issueSessionOtp(session.id, "email", session.email);
     await sendOtp(session.email, code);
+
+    void logEvent({
+      userId: null,
+      eventType: "otp.email_send_attempted",
+      category: "otp",
+      outcome: "attempt",
+      metadata: { email: session.email },
+    });
 
     res.status(200).json({
       success: true,
@@ -126,6 +188,14 @@ const profileStep = async (
       date_of_birth,
     });
 
+    void logEvent({
+      userId: null,
+      eventType: "registration.profile_saved",
+      category: "registration",
+      outcome: "success",
+      metadata: { firstName: first_name, lastName: last_name },
+    });
+
     res.status(200).json({
       success: true,
       message: "Profile saved.",
@@ -150,6 +220,14 @@ const passwordStep = async (
     // Only the bcrypt cost-12 hash is ever persisted for the unfinished session.
     const passwordHash = await hashPassword(password);
     await savePasswordHash(registration_session_id, passwordHash);
+
+    void logEvent({
+      userId: null,
+      eventType: "registration.password_set",
+      category: "registration",
+      outcome: "success",
+      metadata: {},
+    });
 
     res.status(200).json({
       success: true,
@@ -194,6 +272,21 @@ const phoneStep = async (
     const code = await issueSessionOtp(session.id, "phone", phone);
     await sendSms(phone, code);
 
+    void logEvent({
+      userId: null,
+      eventType: "registration.phone_added",
+      category: "registration",
+      outcome: "success",
+      metadata: { maskedPhone: maskPhone(phone) },
+    });
+    void logEvent({
+      userId: null,
+      eventType: "otp.phone_send_attempted",
+      category: "otp",
+      outcome: "attempt",
+      metadata: { maskedPhone: maskPhone(phone) },
+    });
+
     res.status(200).json({
       success: true,
       message: "A verification code was sent to your phone.",
@@ -220,8 +313,26 @@ const verifyPhoneStep = async (
       });
     }
 
-    await verifySessionOtp(registration_session_id, "phone", session.phone_number, code);
-    await markPhoneVerified(registration_session_id);
+    try {
+      await verifySessionOtp(registration_session_id, "phone", session.phone_number, code);
+      await markPhoneVerified(registration_session_id);
+    } catch (error) {
+      void logEvent({
+        userId: null,
+        eventType: "registration.phone_verified",
+        category: "registration",
+        outcome: "failure",
+        metadata: { maskedPhone: maskPhone(session.phone_number) },
+      });
+      throw error;
+    }
+    void logEvent({
+      userId: null,
+      eventType: "registration.phone_verified",
+      category: "registration",
+      outcome: "success",
+      metadata: { maskedPhone: maskPhone(session.phone_number) },
+    });
 
     res.status(200).json({
       success: true,
@@ -251,6 +362,14 @@ const resendPhoneOtpStep = async (
 
     const code = await issueSessionOtp(session.id, "phone", session.phone_number);
     await sendSms(session.phone_number, code);
+
+    void logEvent({
+      userId: null,
+      eventType: "otp.phone_send_attempted",
+      category: "otp",
+      outcome: "attempt",
+      metadata: { maskedPhone: maskPhone(session.phone_number) },
+    });
 
     res.status(200).json({
       success: true,
@@ -282,6 +401,14 @@ const consentStep = async (
 
     await setConsentAccepted(registration_session_id);
 
+    void logEvent({
+      userId: null,
+      eventType: "registration.consent_recorded",
+      category: "registration",
+      outcome: "success",
+      metadata: {},
+    });
+
     res.status(200).json({
       success: true,
       message: "Consent recorded.",
@@ -301,6 +428,14 @@ const finalizeStep = async (
   try {
     const { registration_session_id } = req.body;
     const newUser = await finalizeRegistration(registration_session_id);
+
+    void logEvent({
+      userId: newUser.id,
+      eventType: "registration.completed",
+      category: "registration",
+      outcome: "success",
+      metadata: { username: newUser.username },
+    });
 
     res.status(201).json({
       success: true,

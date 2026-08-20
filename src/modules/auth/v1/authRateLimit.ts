@@ -1,7 +1,65 @@
 import rateLimit from "express-rate-limit";
-import type { Request } from "express";
+import type { Request, Response, NextFunction } from "express";
 import { config } from "../../../shared/config/config";
 import { clientIpKey } from "../../../shared/device/rateLimitKey";
+import { logEvent } from "../../../shared/activity-log/service";
+
+/**
+ * Custom 429 handler for the login limiters: fires a login.rate_limited
+ * activity event, then replicates the express-rate-limit v8 default send
+ * EXACTLY (status + resolved message via res.send), so the response body is
+ * byte-identical to the library default (the existing `message` object is
+ * preserved as-is).
+ */
+async function loginLimitHandler(
+  req: Request,
+  res: Response,
+  _next: NextFunction,
+  options: { statusCode: number; message: unknown }
+): Promise<void> {
+  const raw = (req.body as { identifier?: unknown } | undefined)?.identifier;
+  const identifier = typeof raw === "string" ? raw : undefined;
+  void logEvent({
+    userId: null,
+    eventType: "login.rate_limited",
+    category: "login",
+    outcome: "blocked",
+    metadata: identifier ? { identifier } : {},
+  });
+  res.status(options.statusCode);
+  const message =
+    typeof options.message === "function"
+      ? await options.message(req, res)
+      : options.message;
+  if (!res.writableEnded) res.send(message);
+}
+
+/**
+ * Same shape for the registration limiter: logs registration.blocked with the
+ * submitted email (when present), then replicates the default 429 send.
+ */
+async function registerLimitHandler(
+  req: Request,
+  res: Response,
+  _next: NextFunction,
+  options: { statusCode: number; message: unknown }
+): Promise<void> {
+  const raw = (req.body as { email?: unknown } | undefined)?.email;
+  const email = typeof raw === "string" ? raw : undefined;
+  void logEvent({
+    userId: null,
+    eventType: "registration.blocked",
+    category: "registration",
+    outcome: "blocked",
+    metadata: email ? { email } : {},
+  });
+  res.status(options.statusCode);
+  const message =
+    typeof options.message === "function"
+      ? await options.message(req, res)
+      : options.message;
+  if (!res.writableEnded) res.send(message);
+}
 
 /**
  * Per-IP limiter for the login/step-up endpoints. Keys on the SAME proxy-aware
@@ -13,6 +71,7 @@ export const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
   keyGenerator: (req: Request) => clientIpKey(req),
+  handler: loginLimitHandler,
   message: {
     success: false,
     message: "Too many login attempts. Please try again after 15 minutes.",
@@ -50,6 +109,7 @@ export const accountLoginLimiter = rateLimit({
     const identifier = typeof raw === "string" ? raw.trim().toLowerCase() : "";
     return `account:${identifier || clientIpKey(req)}`;
   },
+  handler: loginLimitHandler,
   message: {
     success: false,
     message: "Too many attempts for this account. Please try again after 15 minutes.",
@@ -150,6 +210,7 @@ export const registerLimiter = rateLimit({
   // + the OTP attempt/cooldown limits, so a long happy-path flow is not punished.
   max: config.register_rate_limit_max,
   keyGenerator: (req: Request) => clientIpKey(req),
+  handler: registerLimitHandler,
   message: {
     success: false,
     message: "Too many accounts created. Please try again after 1 hour.",
@@ -224,3 +285,8 @@ export const alertConfirmLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// TODO: recoverLimiter / recoverAccountLimiter / recoverValidateLimiter /
+// recoverConsumeLimiter / phoneStepLimiter / phoneNumberLimiter /
+// alertConfirmLimiter are NOT instrumented with logEvent — no fitting
+// vocabulary type exists in the 45-type activity set for their 429s.

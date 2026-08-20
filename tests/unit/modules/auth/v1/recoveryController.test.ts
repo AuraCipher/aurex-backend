@@ -7,6 +7,7 @@ const { mockHash } = createBcryptModule();
 const mockQuery = vi.fn();
 const mockConnect = vi.fn();
 const mockSendNotificationEmail = vi.fn();
+const mockLogEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -24,6 +25,9 @@ vi.mock("../../../../../src/shared/config/config", () => ({
 }));
 vi.mock("../../../../../src/shared/config/emailService", () => ({
   sendNotificationEmail: mockSendNotificationEmail,
+}));
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
 }));
 
 const sha256 = (raw: string): string =>
@@ -403,5 +407,95 @@ describe("modules/auth/v1/recoveryController", () => {
       expect(tx.query).toHaveBeenCalledWith("ROLLBACK");
       expect(tx.release).toHaveBeenCalled();
     });
+  });
+
+  // ── Prompt 19: activity-log instrumentation ──────────────────────────────
+
+  it("logs recovery.requested on token issuance", async () => {
+    mockSendNotificationEmail.mockResolvedValue(undefined);
+    mockQuery
+      .mockResolvedValueOnce({ rows: [LOCKED_VERIFIED] })
+      .mockResolvedValueOnce({ rowCount: 0 })
+      .mockResolvedValueOnce({ rowCount: 1 });
+    mockReq.body = { identifier: "victim@test.com" };
+
+    const controller = await import("../../../../../src/modules/auth/v1/recoveryController");
+    await controller.requestRecovery(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        eventType: "recovery.requested",
+        category: "recovery",
+        outcome: "success",
+        metadata: {},
+      })
+    );
+  });
+
+  it("logs recovery.code_verified failure on invalid token", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    mockReq.query = { token: "raw-token-ghost" };
+
+    const controller = await import("../../../../../src/modules/auth/v1/recoveryController");
+    await controller.validateRecovery(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "recovery.code_verified",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      })
+    );
+  });
+
+  it("logs recovery.consumed and device.revoked_all on consume success", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [TOKEN_ROW] });
+    mockReq.body = { token: "raw-token-abc", newPassword: "NewPass123!" };
+
+    const controller = await import("../../../../../src/modules/auth/v1/recoveryController");
+    await controller.consumeRecovery(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        eventType: "recovery.consumed",
+        category: "recovery",
+        outcome: "success",
+        metadata: {},
+      })
+    );
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        eventType: "device.revoked_all",
+        category: "device",
+        outcome: "success",
+        metadata: {},
+      })
+    );
+  });
+
+  it("logs recovery.failed on CAS race", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [TOKEN_ROW] });
+    tx.query.mockImplementation((sql: string) =>
+      sql.includes("consumed_at IS NULL") ? { rowCount: 0 } : { rowCount: 1 }
+    );
+    mockReq.body = { token: "raw-token-abc", newPassword: "NewPass123!" };
+
+    const controller = await import("../../../../../src/modules/auth/v1/recoveryController");
+    await controller.consumeRecovery(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        eventType: "recovery.failed",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      })
+    );
   });
 });

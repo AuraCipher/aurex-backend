@@ -23,6 +23,7 @@ const mockIsImpossibleTravel = vi.fn();
 const mockCheckVpnIp = vi.fn();
 const mockVerifyTurnstile = vi.fn();
 const mockLogRiskEvent = vi.fn();
+const mockLogEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -94,6 +95,9 @@ vi.mock("../../../../../src/shared/auth/riskScore", async (importOriginal) => {
     logRiskEvent: mockLogRiskEvent,
   };
 });
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
+}));
 
 function pairedUser(overrides: Record<string, unknown> = {}): any {
   const user = createSampleUser(overrides as any);
@@ -545,5 +549,173 @@ describe("modules/auth/v1/loginController", () => {
     expect(mockLogRiskEvent).toHaveBeenCalled();
     expect(mockIssueLoginStepUp).not.toHaveBeenCalled();
     expect(mockSignInEmail).not.toHaveBeenCalled();
+  });
+
+  // ── Prompt 19: activity-log instrumentation ──────────────────────────────
+
+  it("logs login.failure_bad_password with user_id on wrong password", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(false);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "login.failure_bad_password",
+        category: "login",
+        outcome: "failure",
+      })
+    );
+  });
+
+  it("logs login.failure_account_not_found with userId null", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "login.failure_account_not_found",
+        category: "login",
+        outcome: "failure",
+        metadata: { identifier: "test@example.com" },
+      })
+    );
+  });
+
+  it("logs login.success on trusted-device silent success with device_fingerprint metadata", async () => {
+    const user = pairedUser({ first_login_completed: true });
+    mockQuery.mockResolvedValueOnce({ rows: [user] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: user.id,
+        eventType: "login.success",
+        category: "login",
+        outcome: "success",
+        metadata: expect.objectContaining({ device_fingerprint: "fp-abc" }),
+      })
+    );
+  });
+
+  it("logs login.blocked with riskScore/reasons on risk-high", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue({
+      ...TRUSTED_DEVICE,
+      last_seen_at: new Date(Date.now() - 60_000),
+      last_country: "PK",
+    });
+    mockCheckVpnIp.mockResolvedValue({ isVpn: true, confidence: 1.0, source: "local-list" });
+    mockLookupGeo.mockResolvedValue({
+      lat: 52.52,
+      lon: 13.4,
+      city: "Berlin",
+      country: "DE",
+      asn: null,
+    });
+    mockIsImpossibleTravel.mockReturnValue(false);
+    const { haversineKm } = await import(
+      "../../../../../src/shared/device/impossibleTravel"
+    );
+    vi.mocked(haversineKm).mockReturnValue(800);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "login.blocked",
+        category: "login",
+        outcome: "blocked",
+        metadata: expect.objectContaining({
+          riskScore: 60,
+          reasons: expect.arrayContaining(["vpn_detected", "travel_high"]),
+          vpn_detected: true,
+        }),
+      })
+    );
+  });
+
+  it("logs login.step_up_required exactly once per new-device login", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(null);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(202);
+    const stepUpLogs = mockLogEvent.mock.calls.filter(
+      (call) => call[0].eventType === "login.step_up_required"
+    );
+    expect(stepUpLogs).toHaveLength(1);
+    expect(stepUpLogs[0][0]).toEqual(
+      expect.objectContaining({
+        userId: 1,
+        category: "login",
+        outcome: "attempt",
+        metadata: expect.objectContaining({ device_fingerprint: "fp-abc" }),
+      })
+    );
+  });
+
+  it("logs login.new_device once with fingerprint metadata on new-device login", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [pairedUser()] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(null);
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockRes.status).toHaveBeenCalledWith(202);
+    const newDeviceLogs = mockLogEvent.mock.calls.filter(
+      (call) => call[0].eventType === "login.new_device"
+    );
+    expect(newDeviceLogs).toHaveLength(1);
+    expect(newDeviceLogs[0][0]).toEqual(
+      expect.objectContaining({
+        userId: 1,
+        category: "login",
+        outcome: "success",
+        metadata: expect.objectContaining({ device_fingerprint: "fp-abc" }),
+      })
+    );
+  });
+
+  it("logs login.new_location on trusted-device location change", async () => {
+    const user = pairedUser({ first_login_completed: true });
+    mockQuery.mockResolvedValueOnce({ rows: [user] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockFindTrustedDevice.mockResolvedValue(TRUSTED_DEVICE);
+    mockLookupGeo.mockResolvedValue({ lat: 52.52, lon: 13.4, city: "Berlin", country: "DE", asn: null });
+    mockIssueLoginAlert.mockResolvedValue("raw-alert-token");
+
+    const loginUser = await importController();
+    await loginUser(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: user.id,
+        eventType: "login.new_location",
+        category: "login",
+        outcome: "success",
+        metadata: expect.objectContaining({
+          geoCity: "Berlin",
+          geoCountry: "DE",
+          device_fingerprint: "fp-abc",
+        }),
+      })
+    );
   });
 });

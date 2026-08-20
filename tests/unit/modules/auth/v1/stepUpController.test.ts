@@ -22,6 +22,7 @@ const { mockConfig } = vi.hoisted(() => ({
     step_up_lifetime_max_attempts: 20,
   },
 }));
+const mockLogEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -56,6 +57,9 @@ vi.mock("../../../../../src/shared/device/requestIp", () => ({
 }));
 vi.mock("../../../../../src/shared/device/geoService", () => ({
   lookupGeo: mockLookupGeo,
+}));
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
 }));
 
 const STEP_UP_ID = "11111111-2222-3333-4444-555555555555";
@@ -184,6 +188,7 @@ describe("modules/auth/v1/stepUpController", () => {
     mockQuery
       .mockResolvedValueOnce({ rows: [stepUpRow({ attempts: 20, max_attempts: 20 })] }) // 1st verify SELECT
       .mockResolvedValueOnce({ rowCount: 1 }) // consume UPDATE
+      .mockResolvedValueOnce({ rows: [] }) // Prompt-19: rate-limit user_id resolution SELECT
       .mockResolvedValueOnce({ rows: [] }); // 2nd verify SELECT (consumed -> gone)
 
     const verifyStepUp = await importVerify();
@@ -245,5 +250,117 @@ describe("modules/auth/v1/stepUpController", () => {
     expect(mockSignInEmail).not.toHaveBeenCalled();
     // Never trusts the device or mints a session for the target.
     expect(mockQuery.mock.calls.find((c) => (c[0] as string).includes("INSERT INTO trusted_devices"))).toBeUndefined();
+  });
+
+  // ── Prompt 19: activity-log instrumentation ──────────────────────────────
+
+  it("logs device.registered only when trustDevice=true", async () => {
+    // trustDevice=true → trusted_devices UPSERT + device.registered logged.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow()] })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [user()] })
+      .mockResolvedValueOnce({ rowCount: 1 });
+    mockReq.body.trustDevice = true;
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "device.registered",
+        category: "device",
+        outcome: "success",
+        metadata: expect.objectContaining({ device_fingerprint: "fp-abc" }),
+      })
+    );
+
+    // trustDevice absent → no trusted row, no device.registered.
+    mockLogEvent.mockClear();
+    mockQuery
+      .mockReset()
+      .mockResolvedValueOnce({ rows: [stepUpRow()] })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [user()] });
+    mockReq.body.trustDevice = undefined;
+
+    await verifyStepUp(mockReq, mockRes, mockNext);
+    const registeredLogs = mockLogEvent.mock.calls.filter(
+      (call) => call[0].eventType === "device.registered"
+    );
+    expect(registeredLogs).toHaveLength(0);
+  });
+
+  it("logs login.failure_bad_password on re-verify", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow()] })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [user()] });
+    mockCompare.mockResolvedValueOnce(false);
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "login.failure_bad_password",
+        category: "login",
+        outcome: "failure",
+        metadata: { identifier: "test@example.com" },
+      })
+    );
+  });
+
+  it("logs otp.email_send_attempted on resend with maskedEmail", async () => {
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ ...stepUpRow(), email: "test@example.com" }],
+      })
+      .mockResolvedValueOnce({ rowCount: 1 }); // resend UPDATE
+
+    const { resendStepUp } = await import(
+      "../../../../../src/modules/auth/v1/stepUpController"
+    );
+    await resendStepUp(mockReq, mockRes, mockNext);
+
+    expect(mockRes.json).toHaveBeenCalledWith({
+      success: true,
+      message: "Verification code sent",
+    });
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "otp.email_send_attempted",
+        category: "otp",
+        outcome: "attempt",
+        metadata: { maskedEmail: "te**@example.com" },
+      })
+    );
+  });
+
+  it("logs login.rate_limited on step_up_exhausted", async () => {
+    // Exhausted lineage → consume + step_up_exhausted, then the catch block
+    // resolves the user_id via an indexed users SELECT.
+    mockQuery
+      .mockResolvedValueOnce({ rows: [stepUpRow({ attempts: 20, max_attempts: 20 })] })
+      .mockResolvedValueOnce({ rowCount: 1 }) // consume UPDATE
+      .mockResolvedValueOnce({ rows: [{ id: 1 }] }); // rate-limit user_id resolution
+
+    const verifyStepUp = await importVerify();
+    await verifyStepUp(mockReq, mockRes, mockNext);
+
+    const error = mockNext.mock.calls[0][0];
+    expect(error.statusCode).toBe(429);
+    expect(error.code).toBe("step_up_exhausted");
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "login.rate_limited",
+        category: "login",
+        outcome: "blocked",
+      })
+    );
   });
 });

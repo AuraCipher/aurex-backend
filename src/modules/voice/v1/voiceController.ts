@@ -3,6 +3,7 @@ import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
 import { mtlsFetch } from "../../../shared/mtls/httpClient";
 import createHttpError from "http-errors";
+import { logEvent } from "../../../shared/activity-log/service";
 
 // ── POST /api/v1/voice/register — register voice embedding + passphrase ──
 // Expects multipart: audio file + passphrase text
@@ -254,6 +255,16 @@ export const toggleVoiceLock = async (req: Request, res: Response, next: NextFun
       'UPDATE users SET voice_lock_enabled = $1 WHERE id = $2',
       [enabled, userId]
     );
+
+    void logEvent({
+      userId: req.userId as number,
+      eventType: enabled
+        ? 'security.voice_lock_enabled'
+        : 'security.voice_lock_disabled',
+      category: 'security',
+      outcome: 'success',
+      metadata: {},
+    });
 
     res.json({
       success: true,

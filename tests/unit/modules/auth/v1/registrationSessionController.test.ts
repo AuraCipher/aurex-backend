@@ -9,6 +9,7 @@ const mockSendSms = vi.fn();
 const mockIssueOtp = vi.fn();
 const mockVerifyOtp = vi.fn();
 const mockPair = vi.fn();
+const mockLogEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -38,6 +39,9 @@ vi.mock("../../../../../src/shared/config/smsService", () => ({
 vi.mock("../../../../../src/shared/config/registrationOtpService", () => ({
   issueSessionOtp: mockIssueOtp,
   verifySessionOtp: mockVerifyOtp,
+}));
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
 }));
 
 const SESSION_ID = "a".repeat(48);
@@ -503,5 +507,137 @@ describe("modules/auth/v1/registrationSessionController", () => {
     expect(error.statusCode).toBe(400);
     expect(error.code).toBe("registration_session_not_found");
     expect(mres.json).not.toHaveBeenCalled();
+  });
+
+  // ── Prompt 19: activity-log instrumentation ──────────────────────────────
+
+  it("logs registration.started and otp.email_send_attempted on start", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1 });
+
+    const { startRegistration } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mres = mockRes();
+    const mnext = createMockNext();
+    await startRegistration(req({ email: "john@example.com" }), mres, mnext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "registration.started",
+        category: "registration",
+        outcome: "success",
+        metadata: expect.objectContaining({ email: "john@example.com" }),
+      })
+    );
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "otp.email_send_attempted",
+        category: "otp",
+        outcome: "attempt",
+        metadata: { email: "john@example.com" },
+      })
+    );
+  });
+
+  it("logs registration.email_verified failure on wrong code", async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [sessionRow({ email_verified: false, current_step: 2 })],
+    });
+    mockVerifyOtp.mockRejectedValueOnce(new Error("incorrect code"));
+
+    const { verifyEmailStep } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mnext = createMockNext();
+    await verifyEmailStep(req({ registration_session_id: SESSION_ID, code: "999999" }), mockRes(), mnext);
+
+    expect(mockVerifyOtp).toHaveBeenCalled();
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "registration.email_verified",
+        category: "registration",
+        outcome: "failure",
+        metadata: {},
+      })
+    );
+    const successLogs = mockLogEvent.mock.calls.filter(
+      (call) =>
+        call[0].eventType === "registration.email_verified" &&
+        call[0].outcome === "success"
+    );
+    expect(successLogs).toHaveLength(0);
+  });
+
+  it("logs registration.completed with newUser.id", async () => {
+    const clientQuery = vi.fn();
+    const client = { query: clientQuery, release: vi.fn() };
+    mockConnect.mockResolvedValue(client);
+
+    clientQuery
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 1 }) // status flip
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 7,
+            username: "johndoe",
+            email: "john@example.com",
+            created_at: new Date("2026-08-04T00:00:00Z"),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({}); // COMMIT
+
+    mockQuery.mockResolvedValueOnce({ rows: [sessionRow({ current_step: 7 })] });
+
+    const { finalizeStep } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mres = mockRes();
+    const mnext = createMockNext();
+    await finalizeStep(req({ registration_session_id: SESSION_ID }), mres, mnext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 7,
+        eventType: "registration.completed",
+        category: "registration",
+        outcome: "success",
+        metadata: { username: "johndoe" },
+      })
+    );
+  });
+
+  it("logs otp.phone_send_attempted on phone step", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [sessionRow({ current_step: 5, phone_number: null })] })
+      .mockResolvedValueOnce({ rows: [] }) // duplicate-phone check
+      .mockResolvedValueOnce({ rowCount: 1 }); // UPDATE phone_number
+
+    const { phoneStep } = await import(
+      "../../../../../src/modules/auth/v1/registrationSessionController"
+    );
+    const mres = mockRes();
+    const mnext = createMockNext();
+    await phoneStep(req({ registration_session_id: SESSION_ID, phone_number: "+92 300 1234567" }), mres, mnext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: null,
+        eventType: "otp.phone_send_attempted",
+        category: "otp",
+        outcome: "attempt",
+        metadata: { maskedPhone: "+92**********" },
+      })
+    );
   });
 });

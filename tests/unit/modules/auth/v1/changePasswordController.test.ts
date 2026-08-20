@@ -8,6 +8,7 @@ const mockClient = vi.fn();
 const { mockRevokeOtherSessions } = vi.hoisted(() => ({
   mockRevokeOtherSessions: vi.fn(),
 }));
+const mockLogEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockClient, end: vi.fn() },
@@ -15,6 +16,9 @@ vi.mock("../../../../../src/shared/db/pool", () => ({
 vi.mock("bcryptjs", () => ({ hash: mockHash, compare: mockCompare, default: { hash: mockHash, compare: mockCompare } }));
 vi.mock("../../../../../src/shared/auth/betterAuth", () => ({
   auth: { api: { revokeOtherSessions: mockRevokeOtherSessions } },
+}));
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
 }));
 
 describe("modules/auth/v1/changePasswordController", () => {
@@ -145,6 +149,45 @@ describe("modules/auth/v1/changePasswordController", () => {
     expect(tx.query).toHaveBeenCalledWith(
       expect.stringContaining("UPDATE betteraccounts"),
       ["$2a$12$newhash", 1]
+    );
+  });
+
+  // ── Prompt 19: activity-log instrumentation ──────────────────────────────
+
+  it("logs security.password_changed on success", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
+    mockCompare.mockResolvedValueOnce(true);
+    mockHash.mockResolvedValueOnce("$2a$12$newhash");
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "security.password_changed",
+        category: "security",
+        outcome: "success",
+        metadata: {},
+      })
+    );
+  });
+
+  it("logs security.password_change_failed on wrong current password", async () => {
+    mockQuery.mockResolvedValueOnce({ rowCount: 1, rows: [{ password_hash: "$2a$12$hash" }] });
+    mockCompare.mockResolvedValueOnce(false);
+
+    const { changePassword } = await import("../../../../../src/modules/auth/v1/changePasswordController");
+    await changePassword(mockReq, mockRes, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "security.password_change_failed",
+        category: "security",
+        outcome: "failure",
+        metadata: {},
+      })
     );
   });
 });

@@ -4,6 +4,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { pool } from '../../../shared/db/pool';
 import createHttpError from 'http-errors';
 import { auth } from '../../../shared/auth/betterAuth';
+import { logEvent } from '../../../shared/activity-log/service';
 
 export const changePassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
@@ -28,7 +29,16 @@ export const changePassword = async (req: Request, res: Response, next: NextFunc
 
     const currentHash = result.rows[0].password_hash as string;
     const isValid = await bcrypt.compare(current_password, currentHash);
-    if (!isValid) return next(createHttpError(400, 'Current password is incorrect'));
+    if (!isValid) {
+      void logEvent({
+        userId: req.userId ?? null,
+        eventType: 'security.password_change_failed',
+        category: 'security',
+        outcome: 'failure',
+        metadata: {},
+      });
+      return next(createHttpError(400, 'Current password is incorrect'));
+    }
 
     const newHash = await bcrypt.hash(new_password, 12);
 
@@ -58,6 +68,14 @@ export const changePassword = async (req: Request, res: Response, next: NextFunc
     // success (the outer catch passes the error to next(err) and no response is
     // sent twice).
     await auth.api.revokeOtherSessions({ headers: fromNodeHeaders(req.headers) });
+
+    void logEvent({
+      userId: req.userId ?? null,
+      eventType: 'security.password_changed',
+      category: 'security',
+      outcome: 'success',
+      metadata: {},
+    });
 
     res.json({ success: true, message: 'Password changed successfully' });
   } catch (error) {

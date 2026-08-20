@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 import {
@@ -9,6 +9,11 @@ import {
   phoneNumberLimiter,
   alertConfirmLimiter,
 } from "../../../../../src/modules/auth/v1/authRateLimit";
+
+const { mockLogEvent } = vi.hoisted(() => ({ mockLogEvent: vi.fn() }));
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
+}));
 
 describe("modules/auth/v1/authRateLimit", () => {
   describe("loginLimiter", () => {
@@ -195,6 +200,44 @@ describe("modules/auth/v1/authRateLimit", () => {
         last = res.status;
       }
       expect(last).toBe(429);
+    });
+  });
+
+  describe("Prompt 19 — custom 429 handlers", () => {
+    it("preserves the 429 JSON body and fires login.rate_limited", async () => {
+      mockLogEvent.mockClear();
+      const app = express();
+      app.use(express.json());
+      app.post("/login", loginLimiter, (_req, res) => {
+        res.status(200).json({ success: true });
+      });
+
+      for (let i = 0; i < 5; i++) {
+        const res = await request(app)
+          .post("/login")
+          .send({ identifier: "p19@example.com", password: "x" });
+        expect(res.status).toBe(200);
+      }
+
+      const blocked = await request(app)
+        .post("/login")
+        .send({ identifier: "p19@example.com", password: "x" });
+      expect(blocked.status).toBe(429);
+      // The custom handler replicates the library default send EXACTLY: the
+      // existing { success:false, message } body is preserved byte-for-byte.
+      expect(blocked.body).toEqual({
+        success: false,
+        message: "Too many login attempts. Please try again after 15 minutes.",
+      });
+      expect(mockLogEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: null,
+          eventType: "login.rate_limited",
+          category: "login",
+          outcome: "blocked",
+          metadata: { identifier: "p19@example.com" },
+        })
+      );
     });
   });
 });

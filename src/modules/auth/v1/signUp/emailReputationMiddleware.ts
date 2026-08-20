@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import { emailReputation } from "../../microservices";
+import { logEvent } from "../../../../shared/activity-log/service";
 
 /**
  * Reject registration when the submitted email is disposable or cannot be
@@ -27,6 +28,13 @@ export const emailReputationCheck = async (
           : "")
     );
     if (result.isDisposable) {
+      void logEvent({
+        userId: null,
+        eventType: "registration.blocked",
+        category: "registration",
+        outcome: "blocked",
+        metadata: { email },
+      });
       return next(
         createHttpError(400, "Disposable email addresses are not allowed", {
           code: "disposable_email",
@@ -34,6 +42,13 @@ export const emailReputationCheck = async (
       );
     }
     if (!result.isValid) {
+      void logEvent({
+        userId: null,
+        eventType: "registration.blocked",
+        category: "registration",
+        outcome: "blocked",
+        metadata: { email },
+      });
       return next(
         createHttpError(400, "Email address could not be verified", {
           code: "invalid_email",

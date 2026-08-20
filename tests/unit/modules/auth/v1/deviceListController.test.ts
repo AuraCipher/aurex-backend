@@ -5,6 +5,7 @@ const mockQuery = vi.fn();
 const mockConnect = vi.fn();
 const mockClientIp = vi.fn();
 const mockLookupGeo = vi.fn();
+const mockLogEvent = vi.fn();
 
 vi.mock("../../../../../src/shared/db/pool", () => ({
   pool: { query: mockQuery, connect: mockConnect, end: vi.fn() },
@@ -17,6 +18,9 @@ vi.mock("../../../../../src/shared/device/requestIp", () => ({
 }));
 vi.mock("../../../../../src/shared/device/geoService", () => ({
   lookupGeo: mockLookupGeo,
+}));
+vi.mock("../../../../../src/shared/activity-log/service", () => ({
+  logEvent: mockLogEvent,
 }));
 
 const ALERT_ROW = {
@@ -293,5 +297,82 @@ describe("modules/auth/v1/deviceListController", () => {
       expect(error.code).toBe("alert_token_invalid");
       expect(mockQuery).not.toHaveBeenCalled();
     });
+  });
+
+  // ── Prompt 19: activity-log instrumentation ──────────────────────────────
+
+  it("logs device.revoked success on DELETE", async () => {
+    const txQuery = vi.fn().mockResolvedValue({ rowCount: 1 });
+    mockConnect.mockResolvedValue({ query: txQuery, release: vi.fn() });
+    const mres = createMockRes();
+    const { deleteDeviceController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await deleteDeviceController(createMockReq({ userId: 1, params: { id: "5" } }), mres, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "device.revoked",
+        category: "device",
+        outcome: "success",
+        metadata: { deviceId: 5 },
+      })
+    );
+  });
+
+  it("logs device.revoked failure on 404", async () => {
+    const txQuery = vi.fn().mockResolvedValue({ rowCount: 0 });
+    mockConnect.mockResolvedValue({ query: txQuery, release: vi.fn() });
+    const mres = createMockRes();
+    const { deleteDeviceController } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await deleteDeviceController(createMockReq({ userId: 1, params: { id: "999" } }), mres, mockNext);
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "device.revoked",
+        category: "device",
+        outcome: "failure",
+        metadata: { deviceId: 999 },
+      })
+    );
+  });
+
+  it("logs security.alert_confirmed and device.revoked_all on confirm", async () => {
+    const svc = await import("../../../../../src/shared/device/trustedDeviceService");
+    vi.spyOn(svc, "processWasNotMeAlert").mockResolvedValue(undefined);
+    mockQuery.mockResolvedValueOnce({ rows: [ALERT_ROW] }); // getAlertToken
+
+    const mres = createMockRes();
+    const { confirmAlert } = await import(
+      "../../../../../src/modules/auth/v1/deviceListController"
+    );
+    await confirmAlert(
+      createMockReq({ userId: 1, body: { token: "raw", device: "fp-abc" } }),
+      mres,
+      mockNext
+    );
+
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "security.alert_confirmed",
+        category: "security",
+        outcome: "success",
+        metadata: { device_fingerprint: "fp-abc" },
+      })
+    );
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        eventType: "device.revoked_all",
+        category: "device",
+        outcome: "success",
+        metadata: { device_fingerprint: "fp-abc" },
+      })
+    );
   });
 });

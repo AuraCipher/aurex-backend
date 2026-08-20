@@ -9,6 +9,7 @@ import {
   getRecoveryToken,
   consumeRecoveryToken,
 } from "./recoveryService";
+import { logEvent } from "../../../shared/activity-log/service";
 
 /**
  * Self-service password recovery for `forced_password_reset` (H4/Chain 3).
@@ -120,6 +121,13 @@ const requestRecovery = async (
             recoveryLink,
           })
         );
+        void logEvent({
+          userId: user.id,
+          eventType: "recovery.requested",
+          category: "recovery",
+          outcome: "success",
+          metadata: {},
+        });
       } catch (tokenError) {
         // The INSERT failed — nothing was issued, so NO email (a link that
         // doesn't resolve would be worse than none). The 200 stays neutral.
@@ -131,6 +139,9 @@ const requestRecovery = async (
       }
     }
 
+    // TODO: deliberately no logEvent on neutral 200 — enumeration oracle. The
+    // identical response for unknown/unlocked/unverified/issued accounts must
+    // not be distinguishable by activity-log side effects.
     res.json({
       success: true,
       message:
@@ -157,6 +168,13 @@ const validateRecovery = async (
 
     const row = rawToken ? await getRecoveryToken(rawToken) : null;
     if (!row) {
+      void logEvent({
+        userId: null,
+        eventType: "recovery.code_verified",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(403, "This recovery link is not valid.", {
           code: "recovery_token_invalid",
@@ -164,6 +182,13 @@ const validateRecovery = async (
       );
     }
     if (row.consumed_at) {
+      void logEvent({
+        userId: row.user_id,
+        eventType: "recovery.code_verified",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(403, "This recovery link has already been used.", {
           code: "recovery_token_used",
@@ -171,6 +196,13 @@ const validateRecovery = async (
       );
     }
     if (new Date(row.expires_at).getTime() < Date.now()) {
+      void logEvent({
+        userId: row.user_id,
+        eventType: "recovery.code_verified",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(403, "This recovery link has expired.", {
           code: "recovery_token_expired",
@@ -178,6 +210,13 @@ const validateRecovery = async (
       );
     }
 
+    void logEvent({
+      userId: row.user_id,
+      eventType: "recovery.code_verified",
+      category: "recovery",
+      outcome: "success",
+      metadata: {},
+    });
     res.json({ success: true });
   } catch (error) {
     next(error);
@@ -210,6 +249,13 @@ const consumeRecovery = async (
 
     const row = await getRecoveryToken(rawToken);
     if (!row) {
+      void logEvent({
+        userId: null,
+        eventType: "recovery.failed",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(403, "Recovery token is not valid.", {
           code: "recovery_token_invalid",
@@ -217,6 +263,13 @@ const consumeRecovery = async (
       );
     }
     if (row.consumed_at) {
+      void logEvent({
+        userId: row.user_id,
+        eventType: "recovery.failed",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(403, "This recovery link has already been used.", {
           code: "recovery_token_used",
@@ -224,6 +277,13 @@ const consumeRecovery = async (
       );
     }
     if (new Date(row.expires_at).getTime() < Date.now()) {
+      void logEvent({
+        userId: row.user_id,
+        eventType: "recovery.failed",
+        category: "recovery",
+        outcome: "failure",
+        metadata: {},
+      });
       return next(
         createHttpError(403, "This recovery link has expired.", {
           code: "recovery_token_expired",
@@ -249,6 +309,13 @@ const consumeRecovery = async (
 
       if ((userUpdate.rowCount ?? 0) === 0) {
         await client.query("ROLLBACK");
+        void logEvent({
+          userId: row.user_id,
+          eventType: "recovery.failed",
+          category: "recovery",
+          outcome: "failure",
+          metadata: {},
+        });
         return next(
           createHttpError(403, "Recovery token is not valid.", {
             code: "recovery_token_invalid",
@@ -277,6 +344,13 @@ const consumeRecovery = async (
       const consumed = await consumeRecoveryToken(client, row.id);
       if (!consumed) {
         await client.query("ROLLBACK");
+        void logEvent({
+          userId: row.user_id,
+          eventType: "recovery.failed",
+          category: "recovery",
+          outcome: "failure",
+          metadata: {},
+        });
         return next(
           createHttpError(403, "This recovery link has already been used.", {
             code: "recovery_token_used",
@@ -291,6 +365,21 @@ const consumeRecovery = async (
     } finally {
       client.release();
     }
+
+    void logEvent({
+      userId: row.user_id,
+      eventType: "recovery.consumed",
+      category: "recovery",
+      outcome: "success",
+      metadata: {},
+    });
+    void logEvent({
+      userId: row.user_id,
+      eventType: "device.revoked_all",
+      category: "device",
+      outcome: "success",
+      metadata: {},
+    });
 
     res.json({
       success: true,
