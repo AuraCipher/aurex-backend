@@ -36,3 +36,4 @@ Thumbs.db
 .env.live
 .env.*
 !.env.example
+/data/model-cache/
