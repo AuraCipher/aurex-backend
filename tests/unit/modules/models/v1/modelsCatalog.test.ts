@@ -56,7 +56,7 @@ describe("modules/models/v1/modelsCatalog", () => {
     it("sizes match live-verified values from audit doc §2", () => {
       expect(findModelById("gemma3-1b-it")?.sizeBytes).toBe(584_417_280);
       expect(findModelById("gemma-4-e2b-it")?.sizeBytes).toBe(2_588_147_712);
-      expect(findModelById("qwen3-0.6b")?.sizeBytes).toBe(586_000_000);
+      expect(findModelById("qwen3-0.6b")?.sizeBytes).toBe(614_236_160);
       expect(findModelById("gemma-3-270m-it")?.sizeBytes).toBe(300_000_000);
     });
   });
