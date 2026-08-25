@@ -230,6 +230,16 @@ const _config = {
   captcha_fail_open: process.env.CAPTCHA_FAIL_OPEN === "1",
   // Max finalized accounts per device fingerprint (all-time). Default 3.
   device_registration_cap: positiveIntEnv("DEVICE_REGISTRATION_CAP", 3),
+
+  // ── Local-AI model catalog & download proxy (modules/models) ───────────────
+  // HuggingFace token used ONLY server-side to fetch gated models
+  // (litert-community Gemma family). Never sent to clients. Optional until a
+  // gated model is requested; the proxy fails with a clear 502 when missing.
+  hf_token: process.env.HF_TOKEN,
+  // Disk cache root for downloaded model files. Created on demand.
+  model_cache_dir: process.env.MODEL_CACHE_DIR || "./data/model-cache",
+  // Per-user daily cap on completed model downloads (prompt 02 limiter).
+  model_download_max_per_day: positiveIntEnv("MODEL_DOWNLOAD_MAX_PER_DAY", 5),
 };
 
 export const config = Object.freeze(_config);
