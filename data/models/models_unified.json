@@ -1,0 +1,277 @@
+{
+  "models": [
+    {
+      "id": "gemma-3-270m-it",
+      "displayName": "Gemma 3 270M IT",
+      "modelId": "litert-community/gemma-3-270m-it",
+      "modelFile": "gemma3-270m-it-q8.litertlm",
+      "commitHash": null,
+      "sizeBytes": 300000000,
+      "sha256": null,
+      "minDeviceMemoryGb": 3,
+      "tier": "low",
+      "gated": true,
+      "capabilities": [
+        "function_calling"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 0.7,
+        "maxTokens": 1024
+      },
+      "modelType": "gemmaIt",
+      "description": "Compact Gemma 3 270M instruction model - small-device tier. Same family as larger Gemmas."
+    },
+    {
+      "modelId": "litert-community/gemma-4-E2B-it-litert-lm",
+      "modelFile": "gemma-4-E2B-it.litertlm",
+      "description": "A variant of Gemma 4 E2B ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md). It supports multi-modality input, with up to 32K context length.",
+      "commitHash": "6e5c4f1e395deb959c494953478fa5cec4b8008f",
+      "capabilities": [
+        "vision",
+        "audio",
+        "thinking",
+        "mtp",
+        "function_calling"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 32000,
+        "maxTokens": 4000,
+        "accelerators": "gpu,cpu",
+        "visionAccelerator": "gpu"
+      },
+      "id": "gemma-4-e2b-it",
+      "displayName": "Gemma-4-E2B-it",
+      "sizeBytes": 2588147712,
+      "minDeviceMemoryGb": 8,
+      "sha256": null,
+      "tier": "high",
+      "gated": true,
+      "modelType": "gemma4"
+    },
+    {
+      "id": "qwen3-0.6b",
+      "displayName": "Qwen3 0.6B",
+      "modelId": "litert-community/Qwen3-0.6B",
+      "modelFile": "Qwen3-0.6B.litertlm",
+      "commitHash": null,
+      "sizeBytes": 614236160,
+      "sha256": "555579ff2f4fd13379abe69c1c3ab5200f7338bc92471557f1d6614a6e5ab0b4",
+      "minDeviceMemoryGb": 4,
+      "tier": "mid",
+      "gated": false,
+      "capabilities": [
+        "function_calling",
+        "thinking"
+      ],
+      "defaultConfig": {
+        "topK": 20,
+        "topP": 0.8,
+        "temperature": 0.7,
+        "maxTokens": 4096
+      },
+      "modelType": "qwen3",
+      "description": "Qwen3 0.6B instruct with function calling + thinking. Ungated - no HF account needed."
+    },
+    {
+      "modelId": "litert-community/gemma-4-E4B-it-litert-lm",
+      "modelFile": "gemma-4-E4B-it.litertlm",
+      "description": "A variant of Gemma 4 E4B ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md). It supports multi-modality input, with up to 32K context length.",
+      "commitHash": "28299f30ee4d43294517a4ac93abd6163412f07f",
+      "capabilities": [
+        "vision",
+        "audio",
+        "thinking",
+        "mtp",
+        "function_calling"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxContextLength": 32000,
+        "maxTokens": 4000,
+        "accelerators": "gpu,cpu",
+        "visionAccelerator": "gpu"
+      },
+      "id": "gemma-4-e4b-it",
+      "displayName": "Gemma-4-E4B-it",
+      "sizeBytes": 3659530240,
+      "minDeviceMemoryGb": 12,
+      "sha256": null,
+      "tier": "high",
+      "gated": true,
+      "modelType": "gemma4"
+    },
+    {
+      "modelId": "google/gemma-3n-E2B-it-litert-lm",
+      "modelFile": "gemma-3n-E2B-it-int4.litertlm",
+      "description": "A variant of [Gemma 3n E2B](https://ai.google.dev/gemma/docs/gemma-3n) ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/kotlin/README.md). It supports text, vision, and audio input, with 4096 context length.",
+      "commitHash": "ba9ca88da013b537b6ed38108be609b8db1c3a16",
+      "capabilities": [
+        "vision",
+        "audio"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxTokens": 4096,
+        "accelerators": "cpu,gpu"
+      },
+      "id": "gemma-3n-e2b-it",
+      "displayName": "Gemma-3n-E2B-it",
+      "sizeBytes": 3655827456,
+      "minDeviceMemoryGb": 8,
+      "sha256": null,
+      "tier": "high",
+      "gated": true,
+      "modelType": "gemmaIt"
+    },
+    {
+      "modelId": "google/gemma-3n-E4B-it-litert-lm",
+      "modelFile": "gemma-3n-E4B-it-int4.litertlm",
+      "description": "A variant of [Gemma 3n E4B](https://ai.google.dev/gemma/docs/gemma-3n) ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/kotlin/README.md). It supports text, vision, and audio input, with 4096 context length.",
+      "commitHash": "297ed75955702dec3503e00c2c2ecbbf475300bc",
+      "capabilities": [
+        "vision",
+        "audio"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxTokens": 4096,
+        "accelerators": "cpu,gpu"
+      },
+      "id": "gemma-3n-e4b-it",
+      "displayName": "Gemma-3n-E4B-it",
+      "sizeBytes": 4919541760,
+      "minDeviceMemoryGb": 12,
+      "sha256": null,
+      "tier": "high",
+      "gated": true,
+      "modelType": "gemmaIt"
+    },
+    {
+      "modelId": "litert-community/Gemma3-1B-IT",
+      "modelFile": "gemma3-1b-it-int4.litertlm",
+      "description": "A variant of [google/Gemma-3-1B-IT](https://huggingface.co/google/Gemma-3-1B-IT) with 4-bit quantization ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/kotlin/README.md).",
+      "commitHash": "42d538a932e8d5b12e6b3b455f5572560bd60b2c",
+      "capabilities": [],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxTokens": 1024,
+        "accelerators": "gpu,cpu"
+      },
+      "id": "gemma3-1b-it",
+      "displayName": "Gemma3-1B-IT",
+      "sizeBytes": 584417280,
+      "minDeviceMemoryGb": 6,
+      "sha256": null,
+      "tier": "mid",
+      "gated": true,
+      "modelType": "gemmaIt"
+    },
+    {
+      "modelId": "litert-community/Qwen2.5-1.5B-Instruct",
+      "modelFile": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+      "description": "A variant of [Qwen/Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct) ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/kotlin/README.md).",
+      "commitHash": "19edb84c69a0212f29a6ef17ba0d6f278b6a1614",
+      "capabilities": [
+        "function_calling"
+      ],
+      "defaultConfig": {
+        "topK": 20,
+        "topP": 0.8,
+        "temperature": 0.7,
+        "maxTokens": 4096,
+        "accelerators": "gpu,cpu"
+      },
+      "id": "qwen25-15b-instruct",
+      "displayName": "Qwen2.5-1.5B-Instruct",
+      "sizeBytes": 1597931520,
+      "minDeviceMemoryGb": 6,
+      "sha256": null,
+      "tier": "mid",
+      "gated": false,
+      "modelType": "qwen"
+    },
+    {
+      "modelId": "litert-community/Phi-4-mini-instruct",
+      "modelFile": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+      "description": "A variant of [microsoft/Phi-4-mini-instruct](https://huggingface.co/microsoft/Phi-4-mini-instruct) ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/kotlin/README.md).",
+      "commitHash": "054f4e2694a86f81a129a40596e08b8d74770a9d",
+      "capabilities": [],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxTokens": 4096,
+        "accelerators": "gpu,cpu"
+      },
+      "id": "phi-4-mini-instruct",
+      "displayName": "Phi-4-mini-instruct",
+      "sizeBytes": 3910090752,
+      "minDeviceMemoryGb": 6,
+      "sha256": null,
+      "tier": "mid",
+      "gated": false,
+      "modelType": "phi"
+    },
+    {
+      "modelId": "litert-community/DeepSeek-R1-Distill-Qwen-1.5B",
+      "modelFile": "DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm",
+      "description": "A variant of [deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B](https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B) ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/kotlin/README.md).",
+      "commitHash": "e34bb88632342d1f9640bad579a45134eb1cf988",
+      "capabilities": [
+        "function_calling"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 1.0,
+        "maxTokens": 4096,
+        "accelerators": "gpu,cpu"
+      },
+      "id": "deepseek-r1-distill-qwen-15b",
+      "displayName": "DeepSeek-R1-Distill-Qwen-1.5B",
+      "sizeBytes": 1833451520,
+      "minDeviceMemoryGb": 6,
+      "sha256": null,
+      "tier": "mid",
+      "gated": false,
+      "modelType": "deepSeek"
+    },
+    {
+      "modelId": "litert-community/functiongemma-270m-ft-mobile-actions",
+      "modelFile": "mobile_actions_q8_ekv1024.litertlm",
+      "description": "Fine-tuned Function Gemma 270M model for Mobile Actions.",
+      "commitHash": "38942192c9b723af836d489074823ff33d4a3e7a",
+      "capabilities": [
+        "function_calling"
+      ],
+      "defaultConfig": {
+        "topK": 64,
+        "topP": 0.95,
+        "temperature": 0.0,
+        "maxTokens": 1024,
+        "accelerators": "cpu"
+      },
+      "id": "mobileactions-270m",
+      "displayName": "MobileActions-270M",
+      "sizeBytes": 288964608,
+      "minDeviceMemoryGb": 6,
+      "sha256": null,
+      "tier": "mid",
+      "gated": true,
+      "modelType": "functionGemma"
+    }
+  ]
+}

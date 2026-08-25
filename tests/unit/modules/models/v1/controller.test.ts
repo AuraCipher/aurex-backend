@@ -6,6 +6,7 @@ const mockBase = "http://test-host:9000";
 vi.mock("../../../../../src/shared/config/config", () => ({
   config: {
     backend_public_base_url: mockBase,
+    model_catalog_file: "./data/models/models_unified.json",
   },
 }));
 
@@ -30,7 +31,7 @@ describe("modules/models/v1/controller", () => {
       expect(mockRes.status).toHaveBeenCalledWith(200);
       const body = mockRes.json.mock.calls[0][0];
       expect(body.success).toBe(true);
-      expect(body.data).toHaveLength(4);
+      expect(body.data.length).toBeGreaterThanOrEqual(11);
     });
 
     it("builds absolute downloadUrl from config base for every entry", async () => {
@@ -54,7 +55,10 @@ describe("modules/models/v1/controller", () => {
         findModelById: () => undefined,
       }));
       vi.doMock("../../../../../src/shared/config/config", () => ({
-        config: { backend_public_base_url: mockBase },
+        config: {
+          backend_public_base_url: mockBase,
+          model_catalog_file: "./data/models/models_unified.json",
+        },
       }));
       const { listModels: brokenList } = await import(
         "../../../../../src/modules/models/v1/controller"

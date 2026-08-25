@@ -1,15 +1,53 @@
+import { readFileSync } from "fs";
+import path from "path";
+import { config } from "../../../shared/config/config";
+
 /**
- * Local-AI model catalog — server-side source of truth.
+ * Local-AI model catalog — loaded from the secured unified JSON file.
  *
- * Consumed by the Flutter app's local_ai feature (prompt 04 wiring) and by the
- * authenticated download proxy (prompt 02). Field names intentionally mirror
- * edge-gallery/docs/models_unified.json so future litertlm entries can be
- * copied over without remapping.
+ * SOURCE OF TRUTH: data/models/models_unified.json (copied from
+ * edge-gallery/docs/models_unified.json + Aurex-curated additions). The file
+ * lives OUTSIDE any static-serving path; clients can only reach these entries
+ * through the JWT-authenticated /ai/models endpoints.
  *
- * Sizes/commit hashes verified live against the HuggingFace API on 2026-08-25
- * (see offline/prompts/00_audit_report.md §2). Do not hand-edit values without
- * re-verifying against HF.
+ * Schema mapping happens here once at boot — the file keeps its
+ * gallery-native shape so future re-syncs from upstream stay diff-friendly.
  */
+
+interface RawModelEntry {
+  id?: string;
+  name?: string;
+  displayName?: string;
+  modelId: string;
+  modelFile: string;
+  description?: string;
+  sizeInBytes?: number;
+  sizeBytes?: number;
+  commitHash?: string | null;
+  sha256?: string | null;
+  minDeviceMemoryInGb?: number;
+  minDeviceMemoryGb?: number;
+  tier?: "low" | "mid" | "high";
+  gated?: boolean;
+  capabilities?: string[];
+  defaultConfig?: {
+    topK?: number;
+    topP?: number;
+    temperature?: number;
+    maxTokens?: number;
+    maxContextLength?: number;
+    accelerators?: string;
+    visionAccelerator?: string;
+  };
+  modelType?:
+    | "gemmaIt"
+    | "gemma4"
+    | "qwen"
+    | "qwen3"
+    | "phi"
+    | "deepSeek"
+    | "functionGemma";
+}
 
 export type ModelTier = "low" | "mid" | "high";
 
@@ -21,16 +59,12 @@ export interface ModelDefaultConfig {
 }
 
 export interface ModelCatalogEntry {
-  /** Slug id used in URLs — stable forever once shipped. */
   id: string;
   displayName: string;
-  /** HuggingFace repo id, e.g. "litert-community/Qwen3-0.6B". */
   modelId: string;
   fileName: string;
-  /** HF revision pin; null only when upstream has no meaningful commit pin. */
   commitHash: string | null;
   sizeBytes: number;
-  /** Filled after first successful cache + verify in prompt 02. */
   sha256: string | null;
   minDeviceMemoryGb: number;
   tier: ModelTier;
@@ -38,85 +72,70 @@ export interface ModelCatalogEntry {
   capabilities: string[];
   defaultConfig: ModelDefaultConfig;
   /** flutter_gemma ModelType mapping used by LitertlmEngine. */
-  modelType: "gemmaIt" | "qwen3" | "gemma4";
+  modelType: string;
   description: string;
 }
 
-export const MODELS_CATALOG: readonly ModelCatalogEntry[] = [
-  {
-    id: "gemma-3-270m-it",
-    displayName: "Gemma 3 270M IT",
-    modelId: "litert-community/gemma-3-270m-it",
-    fileName: "gemma3-270m-it-q8.litertlm",
-    commitHash: null,
-    sizeBytes: 300_000_000,
-    sha256: null,
-    minDeviceMemoryGb: 3,
-    tier: "low",
-    gated: true,
-    capabilities: ["function_calling"],
-    defaultConfig: { topK: 64, topP: 0.95, temperature: 0.7, maxTokens: 1024 },
-    modelType: "gemmaIt",
-    description:
-      "Compact Gemma 3 270M instruction model. Small enough for low-RAM devices; same family as the larger Gemma models.",
-  },
-  {
-    id: "qwen3-0.6b",
-    displayName: "Qwen3 0.6B",
-    modelId: "litert-community/Qwen3-0.6B",
-    fileName: "Qwen3-0.6B.litertlm",
-    commitHash: null,
-    sizeBytes: 614_236_160,
-    sha256: "555579ff2f4fd13379abe69c1c3ab5200f7338bc92471557f1d6614a6e5ab0b4",
-    minDeviceMemoryGb: 4,
-    tier: "mid",
-    gated: false,
-    capabilities: ["function_calling", "thinking"],
-    defaultConfig: { topK: 20, topP: 0.8, temperature: 0.7, maxTokens: 4096 },
-    modelType: "qwen3",
-    description:
-      "Qwen3 0.6B instruct model with function calling and thinking mode. Openly downloadable — no gating.",
-  },
-  {
-    id: "gemma3-1b-it",
-    displayName: "Gemma 3 1B IT",
-    modelId: "litert-community/Gemma3-1B-IT",
-    fileName: "gemma3-1b-it-int4.litertlm",
-    commitHash: "42d538a932e8d5b12e6b3b455f5572560bd60b2c",
-    sizeBytes: 584_417_280,
-    sha256: null,
-    minDeviceMemoryGb: 6,
-    tier: "mid",
-    gated: true,
-    capabilities: [],
-    defaultConfig: { topK: 64, topP: 0.95, temperature: 1.0, maxTokens: 1024 },
-    modelType: "gemmaIt",
-    description:
-      "A variant of google/Gemma-3-1B-IT with 4-bit quantization ready for on-device deployment using LiteRT-LM.",
-  },
-  {
-    id: "gemma-4-e2b-it",
-    displayName: "Gemma 4 E2B IT",
-    modelId: "litert-community/gemma-4-E2B-it-litert-lm",
-    fileName: "gemma-4-E2B-it.litertlm",
-    commitHash: "6e5c4f1e395deb959c494953478fa5cec4b8008f",
-    sizeBytes: 2_588_147_712,
-    sha256: null,
-    minDeviceMemoryGb: 8,
-    tier: "high",
-    gated: true,
-    capabilities: ["vision", "audio", "thinking", "function_calling", "mtp"],
-    defaultConfig: {
-      topK: 64,
-      topP: 0.95,
-      temperature: 1.0,
-      maxTokens: 4000,
-    },
-    modelType: "gemma4",
-    description:
-      "A variant of Gemma 4 E2B ready for on-device deployment using LiteRT-LM. Multimodal input (text, vision, audio) with up to 32K context length.",
-  },
-] as const;
+const catalogFilePath = (): string =>
+  path.resolve(
+    process.cwd(),
+    config.model_catalog_file ?? "./data/models/models_unified.json"
+  );
+
+function loadRawEntries(): RawModelEntry[] {
+  try {
+    const parsed = JSON.parse(readFileSync(catalogFilePath(), "utf8")) as {
+      models?: RawModelEntry[];
+    };
+    return Array.isArray(parsed.models) ? parsed.models : [];
+  } catch (err) {
+    // Fail LOUD but not fatal — endpoint returns an empty catalog with an
+    // error log rather than crashing the whole backend at boot.
+    console.error(
+      `[models] failed to load catalog file ${catalogFilePath()}:`,
+      err instanceof Error ? err.message : err
+    );
+    return [];
+  }
+}
+
+function toEntry(raw: RawModelEntry): ModelCatalogEntry | null {
+  const id = raw.id ?? raw.name?.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  if (!id || !raw.modelId || !raw.modelFile) return null;
+
+  const sizeBytes =
+    raw.sizeBytes ?? raw.sizeInBytes ?? 0;
+  const minDeviceMemoryGb =
+    raw.minDeviceMemoryGb ?? raw.minDeviceMemoryInGb ?? 6;
+
+  const defaultConfig: ModelDefaultConfig = {
+    topK: raw.defaultConfig?.topK ?? 64,
+    topP: raw.defaultConfig?.topP ?? 0.95,
+    temperature: raw.defaultConfig?.temperature ?? 1.0,
+    maxTokens: raw.defaultConfig?.maxTokens ?? 1024,
+  };
+
+  return {
+    id,
+    displayName: raw.displayName ?? id,
+    modelId: raw.modelId,
+    fileName: raw.modelFile,
+    commitHash: raw.commitHash ?? null,
+    sizeBytes,
+    sha256: raw.sha256 ?? null,
+    minDeviceMemoryGb,
+    tier: raw.tier ?? (minDeviceMemoryGb >= 8 ? "high" : minDeviceMemoryGb >= 6 ? "mid" : "low"),
+    gated: raw.gated ?? true,
+    capabilities: Array.isArray(raw.capabilities) ? raw.capabilities : [],
+    defaultConfig,
+    modelType: raw.modelType ?? "gemmaIt",
+    description: raw.description ?? "",
+  };
+}
+
+export const MODELS_CATALOG: readonly ModelCatalogEntry[] = loadRawEntries()
+  .map(toEntry)
+  .filter((e): e is ModelCatalogEntry => e !== null);
 
 /** Find one entry by slug id. */
 export const findModelById = (
