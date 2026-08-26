@@ -31,7 +31,7 @@ describe("modules/models/v1/controller", () => {
       expect(mockRes.status).toHaveBeenCalledWith(200);
       const body = mockRes.json.mock.calls[0][0];
       expect(body.success).toBe(true);
-      expect(body.data.length).toBeGreaterThanOrEqual(9);
+      expect(body.data.length).toBe(7);
     });
 
     it("builds absolute downloadUrl from config base for every entry", async () => {

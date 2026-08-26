@@ -5,14 +5,12 @@ import {
 } from "../../../../../src/modules/models/v1/modelsCatalog";
 
 describe("modules/models/v1/modelsCatalog (file-driven)", () => {
-  it("contains EXACTLY the 9 models from models_unified.json (nothing extra)", () => {
+  it("contains EXACTLY the 7 models from models_unified.json (nothing extra)", () => {
     expect(MODELS_CATALOG.map((m) => m.id).sort()).toEqual(
       [
         "deepseek-r1-distill-qwen-15b",
         "gemma-4-e2b-it",
         "gemma-4-e4b-it",
-        "gemma-3n-e2b-it",
-        "gemma-3n-e4b-it",
         "gemma3-1b-it",
         "mobileactions-270m",
         "phi-4-mini-instruct",
