@@ -1,29 +1,6 @@
 {
   "models": [
     {
-      "id": "gemma-3-270m-it",
-      "displayName": "Gemma 3 270M IT",
-      "modelId": "litert-community/gemma-3-270m-it",
-      "modelFile": "gemma3-270m-it-q8.litertlm",
-      "commitHash": null,
-      "sizeBytes": 300000000,
-      "sha256": null,
-      "minDeviceMemoryGb": 3,
-      "tier": "low",
-      "gated": true,
-      "capabilities": [
-        "function_calling"
-      ],
-      "defaultConfig": {
-        "topK": 64,
-        "topP": 0.95,
-        "temperature": 0.7,
-        "maxTokens": 1024
-      },
-      "modelType": "gemmaIt",
-      "description": "Compact Gemma 3 270M instruction model - small-device tier. Same family as larger Gemmas."
-    },
-    {
       "modelId": "litert-community/gemma-4-E2B-it-litert-lm",
       "modelFile": "gemma-4-E2B-it.litertlm",
       "description": "A variant of Gemma 4 E2B ready for deployment on Android using [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md). It supports multi-modality input, with up to 32K context length.",
@@ -52,30 +29,6 @@
       "tier": "high",
       "gated": true,
       "modelType": "gemma4"
-    },
-    {
-      "id": "qwen3-0.6b",
-      "displayName": "Qwen3 0.6B",
-      "modelId": "litert-community/Qwen3-0.6B",
-      "modelFile": "Qwen3-0.6B.litertlm",
-      "commitHash": null,
-      "sizeBytes": 614236160,
-      "sha256": "555579ff2f4fd13379abe69c1c3ab5200f7338bc92471557f1d6614a6e5ab0b4",
-      "minDeviceMemoryGb": 4,
-      "tier": "mid",
-      "gated": false,
-      "capabilities": [
-        "function_calling",
-        "thinking"
-      ],
-      "defaultConfig": {
-        "topK": 20,
-        "topP": 0.8,
-        "temperature": 0.7,
-        "maxTokens": 4096
-      },
-      "modelType": "qwen3",
-      "description": "Qwen3 0.6B instruct with function calling + thinking. Ungated - no HF account needed."
     },
     {
       "modelId": "litert-community/gemma-4-E4B-it-litert-lm",
@@ -273,5 +226,34 @@
       "gated": true,
       "modelType": "functionGemma"
     }
-  ]
+  ],
+  "_commented_out": {
+    "_note": "Disabled blocks (not parsed by apps). JSON has no comments so disabled entries live here.",
+    "models": [
+      {
+        "name": "Magic touch",
+        "modelId": "magic_touch",
+        "modelFile": "interactive_segmentation.task",
+        "description": "This model identifies segments given image coordinates for an area of interest. The model uses a Convolutional Neural Network, similar to a MobileNetV3 architecture, with a customized decoder.",
+        "sizeInBytes": 30525312,
+        "commitHash": "20260810",
+        "llmSupportImage": false,
+        "llmSupportAudio": false,
+        "llmSupportTinyGarden": false,
+        "llmSupportMobileActions": false,
+        "capabilities": [],
+        "capabilityToTaskTypes": {},
+        "taskTypes": [
+          "mp_scrapbook"
+        ],
+        "bestForTaskTypes": [
+          "mp_scrapbook"
+        ],
+        "updatableModelFiles": [],
+        "updateInfo": "",
+        "url": "https://storage.googleapis.com/mediapipe-models/interactive_segmenter_v2/magic_touch/int8/latest/interactive_segmentation.task",
+        "runtimeType": "litert_lm"
+      }
+    ]
+  }
 }

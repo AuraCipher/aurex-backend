@@ -31,7 +31,7 @@ describe("modules/models/v1/controller", () => {
       expect(mockRes.status).toHaveBeenCalledWith(200);
       const body = mockRes.json.mock.calls[0][0];
       expect(body.success).toBe(true);
-      expect(body.data.length).toBeGreaterThanOrEqual(11);
+      expect(body.data.length).toBeGreaterThanOrEqual(9);
     });
 
     it("builds absolute downloadUrl from config base for every entry", async () => {
@@ -75,14 +75,14 @@ describe("modules/models/v1/controller", () => {
       const { getModelById } = await import(
         "../../../../../src/modules/models/v1/controller"
       );
-      mockReq.params = { id: "qwen3-0.6b" };
+      mockReq.params = { id: "phi-4-mini-instruct" };
       getModelById(mockReq, mockRes, mockNext);
       expect(mockRes.status).toHaveBeenCalledWith(200);
       const body = mockRes.json.mock.calls[0][0];
       expect(body.success).toBe(true);
-      expect(body.data.id).toBe("qwen3-0.6b");
+      expect(body.data.id).toBe("phi-4-mini-instruct");
       expect(body.data.downloadUrl).toBe(
-        `${mockBase}/api/v1/ai/models/qwen3-0.6b/download`
+        `${mockBase}/api/v1/ai/models/phi-4-mini-instruct/download`
       );
     });
 

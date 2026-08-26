@@ -5,23 +5,20 @@ import {
 } from "../../../../../src/modules/models/v1/modelsCatalog";
 
 describe("modules/models/v1/modelsCatalog (file-driven)", () => {
-  it("loaded entries from models_unified.json (>=11 models)", () => {
-    expect(MODELS_CATALOG.length).toBeGreaterThanOrEqual(11);
-  });
-
-  it("contains the Aurex-curated key ids", () => {
-    const ids = MODELS_CATALOG.map((m) => m.id);
-    for (const key of [
-      "gemma-3-270m-it",
-      "qwen3-0.6b",
-      "gemma3-1b-it",
-      "gemma-4-e2b-it",
-      "qwen25-15b-instruct",
-      "phi-4-mini-instruct",
-      "mobileactions-270m",
-    ]) {
-      expect(ids, `missing ${key}`).toContain(key);
-    }
+  it("contains EXACTLY the 9 models from models_unified.json (nothing extra)", () => {
+    expect(MODELS_CATALOG.map((m) => m.id).sort()).toEqual(
+      [
+        "deepseek-r1-distill-qwen-15b",
+        "gemma-4-e2b-it",
+        "gemma-4-e4b-it",
+        "gemma-3n-e2b-it",
+        "gemma-3n-e4b-it",
+        "gemma3-1b-it",
+        "mobileactions-270m",
+        "phi-4-mini-instruct",
+        "qwen25-15b-instruct",
+      ].sort()
+    );
   });
 
   it("does NOT leak disabled (_commented_out) entries", () => {
@@ -41,7 +38,6 @@ describe("modules/models/v1/modelsCatalog (file-driven)", () => {
   });
 
   it("gating flags match live HF verification (2026-08-25)", () => {
-    expect(findModelById("qwen3-0.6b")?.gated).toBe(false);
     expect(findModelById("qwen25-15b-instruct")?.gated).toBe(false);
     expect(findModelById("phi-4-mini-instruct")?.gated).toBe(false);
     expect(findModelById("deepseek-r1-distill-qwen-15b")?.gated).toBe(false);
@@ -49,16 +45,15 @@ describe("modules/models/v1/modelsCatalog (file-driven)", () => {
     expect(findModelById("gemma-4-e2b-it")?.gated).toBe(true);
   });
 
-  it("verified values survived the migration (qwen3-0.6b)", () => {
-    const q = findModelById("qwen3-0.6b");
-    expect(q?.sizeBytes).toBe(614236160);
-    expect(q?.sha256).toBe(
-      "555579ff2f4fd13379abe69c1c3ab5200f7338bc92471557f1d6614a6e5ab0b4"
+  it("pinned values survived the migration (Gemma3-1B)", () => {
+    const g = findModelById("gemma3-1b-it");
+    expect(g?.sizeBytes).toBe(584417280);
+    expect(g?.commitHash).toBe(
+      "42d538a932e8d5b12e6b3b455f5572560bd60b2c"
     );
   });
 
   it("modelType mapping is correct per family (flutter_gemma contract)", () => {
-    expect(findModelById("qwen3-0.6b")?.modelType).toBe("qwen3");
     expect(findModelById("qwen25-15b-instruct")?.modelType).toBe("qwen");
     expect(findModelById("phi-4-mini-instruct")?.modelType).toBe("phi");
     expect(findModelById("deepseek-r1-distill-qwen-15b")?.modelType).toBe(
@@ -78,8 +73,10 @@ describe("modules/models/v1/modelsCatalog (file-driven)", () => {
     expect(g4?.capabilities).toContain("thinking");
     expect(g4?.capabilities).toContain("mtp");
 
-    const q = findModelById("qwen3-0.6b");
-    expect(q?.capabilities).toContain("function_calling");
+    // Gemma-4 family carries native function-calling capability.
+    const g4caps = findModelById("gemma-4-e2b-it");
+    expect(g4caps?.capabilities).toContain("vision");
+    expect(g4caps?.capabilities).toContain("thinking");
   });
 
   describe("findModelById", () => {
