@@ -239,7 +239,7 @@ const _config = {
   // Disk cache root for downloaded model files. Created on demand.
   model_cache_dir: process.env.MODEL_CACHE_DIR || "./data/model-cache",
   // Catalog source-of-truth file (relative to backend root).
-  model_catalog_file: process.env.MODEL_CATALOG_FILE || "./data/models/models_unified.json",
+  model_catalog_file: process.env.MODEL_CATALOG_FILE || "./data/models/models_catalog.json",
   // Per-user daily cap on completed model downloads (prompt 02 limiter).
   model_download_max_per_day: positiveIntEnv("MODEL_DOWNLOAD_MAX_PER_DAY", 5),
 };

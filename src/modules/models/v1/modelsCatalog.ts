@@ -79,7 +79,7 @@ export interface ModelCatalogEntry {
 const catalogFilePath = (): string =>
   path.resolve(
     process.cwd(),
-    config.model_catalog_file ?? "./data/models/models_unified.json"
+    config.model_catalog_file ?? "./data/models/models_catalog.json"
   );
 
 function loadRawEntries(): RawModelEntry[] {
