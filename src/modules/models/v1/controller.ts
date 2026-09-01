@@ -17,7 +17,7 @@ interface ModelCatalogEntryResponse extends ModelCatalogEntry {
 
 const toResponse = (entry: ModelCatalogEntry): ModelCatalogEntryResponse => ({
   ...entry,
-  downloadUrl: `${config.backend_public_base_url}/api/v1/ai/models/${entry.id}/download`,
+  downloadUrl: `${config.backend_public_base_url}/api/v1/ai/models/${entry.id}/download.litertlm`,
 });
 
 // ── GET /ai/models — full catalog ─────────────────────────────

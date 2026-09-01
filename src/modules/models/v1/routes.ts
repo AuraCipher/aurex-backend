@@ -22,18 +22,33 @@ modelsRouter.get("/:id", jwtTokenVerifier, modelsLimiter, getModelById);
 // "/:id" above only matches single segments, so no conflict exists today —
 // this ordering note is here to keep it that way.
 
-// HEAD /api/v1/ai/models/:id/download — metadata for resumable clients
-// (flutter_gemma probes size/range support before streaming). Explicit .head()
-// so it does NOT swallow the GET below (Express maps HEAD onto GET routes).
-// Cheap probe → JWT only, does not consume the daily download budget.
+// HEAD /api/v1/ai/models/:id/download.litertlm — metadata for resumable
+// clients (flutter_gemma probes size/range support before streaming).
+// Explicit .head() so it does NOT swallow the GET below (Express maps HEAD
+// onto GET routes). Cheap probe → JWT only, does not consume the daily
+// download budget.
+// Accepts both /download and /download.litertlm for backward compatibility.
+modelsRouter.head(
+  "/:id/download.litertlm",
+  jwtTokenVerifier,
+  headModelDownload
+);
 modelsRouter.head(
   "/:id/download",
   jwtTokenVerifier,
   headModelDownload
 );
 
-// GET /api/v1/ai/models/:id/download — authenticated cache-first proxy with
-// HTTP Range passthrough (resume support). Streams bytes; never buffers.
+// GET /api/v1/ai/models/:id/download.litertlm — authenticated cache-first
+// proxy with HTTP Range passthrough (resume support). Streams bytes; never
+// buffers. The .litertlm extension ensures flutter_gemma saves the file with
+// the correct extension for the LiteRT-LM runtime.
+modelsRouter.get(
+  "/:id/download.litertlm",
+  jwtTokenVerifier,
+  modelDownloadLimiter,
+  downloadModel
+);
 modelsRouter.get(
   "/:id/download",
   jwtTokenVerifier,
