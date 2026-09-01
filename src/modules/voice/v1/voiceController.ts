@@ -607,4 +607,71 @@ const transcribeAudio = async (
   }
 };
 
-export { registerVoice, verifyVoice, resetVoice, transcribeAudio };
+// ── POST /api/v1/voice/note — upload voice note, transcribe, return metadata ──
+const saveVoiceNote = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.userId;
+    const file = req.file;
+
+    if (!file) {
+      return next(createHttpError(400, "Audio file is required"));
+    }
+
+    const durationMs = parseInt(req.body.duration_ms || "0", 10);
+
+    // Forward to FastAPI /voice/stt for transcription
+    const form = new FormData();
+    const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
+    form.append("audio", audioBlob, file.originalname || "voice_note.wav");
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+
+    let transcription = "";
+
+    try {
+      const response = await mtlsFetch(`${config.ai_service_url}/voice/stt`, {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`AI service error ${response.status}: ${errorText}`);
+      }
+
+      const result = (await response.json()) as { success: boolean; transcription: string };
+      transcription = result.transcription || "";
+    } catch (fetchError: unknown) {
+      clearTimeout(timeout);
+      if (fetchError instanceof Error && fetchError.name === "AbortError") {
+        return next(createHttpError(503, "STT service timeout"));
+      }
+      return next(createHttpError(503, "STT service unavailable"));
+    }
+
+    // Store audio bytes as base64 data URL for now (lightweight, no disk I/O).
+    // Future: upload to S3/CDN and return a URL.
+    const audioBase64 = `data:${file.mimetype || "audio/wav"};base64,${file.buffer.toString("base64")}`;
+
+    res.status(200).json({
+      success: true,
+      transcription,
+      audio_url: audioBase64,
+      duration_ms: durationMs,
+      mime_type: file.mimetype || "audio/wav",
+      size_bytes: file.size,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export { registerVoice, verifyVoice, resetVoice, transcribeAudio, saveVoiceNote };

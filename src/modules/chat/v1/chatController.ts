@@ -29,7 +29,7 @@ const sendMessage = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { message, conversation_id } = req.body;
+    const { message, conversation_id, audio_url, audio_duration_ms, audio_transcription } = req.body;
     const userId = req.userId;
 
     if (!message || message.trim().length === 0) {
@@ -62,11 +62,18 @@ const sendMessage = async (
       convId = newConv.rows[0].id;
     }
 
-    // SQL: save user message to DB
+    // SQL: save user message to DB (with optional voice note metadata)
     await pool.query(
-      `INSERT INTO messages (conversation_id, user_id, role, content, created_at)
-       VALUES ($1, $2, 'user', $3, NOW())`,
-      [convId, userId, (message as string).trim()]
+      `INSERT INTO messages (conversation_id, user_id, role, content, audio_url, audio_duration_ms, audio_transcription, created_at)
+       VALUES ($1, $2, 'user', $3, $4, $5, $6, NOW())`,
+      [
+        convId,
+        userId,
+        (message as string).trim(),
+        audio_url || null,
+        audio_duration_ms || null,
+        audio_transcription || null,
+      ]
     );
 
     // SQL: fetch last 20 messages for context (the user message we just inserted

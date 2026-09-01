@@ -9,6 +9,7 @@ import { registerCalibration, finalizeRegistration, registerVoice,
   getVoiceHistory,
   changePassphrase,
   transcribeAudio,
+  saveVoiceNote,
 } from "./voiceController";
 
 const voiceRouter = Router();
@@ -115,6 +116,14 @@ voiceRouter.post(
   jwtTokenVerifier,
   upload.single("audio"),
   transcribeAudio
+);
+
+// POST /api/v1/voice/note — upload voice note, transcribe, return metadata
+voiceRouter.post(
+  "/note",
+  jwtTokenVerifier,
+  upload.single("audio"),
+  saveVoiceNote
 );
 
 export default voiceRouter;
