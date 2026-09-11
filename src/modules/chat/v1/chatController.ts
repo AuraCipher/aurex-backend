@@ -40,6 +40,19 @@ const sendMessage = async (
       return next(createHttpError(400, "Message too long"));
     }
 
+    // Validate audio_url format if provided (must match our upload pattern)
+    if (audio_url && !/^\/api\/v1\/voice\/note\/file\/vn_\d+_\d+\.wav$/.test(audio_url)) {
+      return next(createHttpError(400, "Invalid audio URL format"));
+    }
+
+    // Validate audio_duration_ms range
+    if (audio_duration_ms !== undefined && audio_duration_ms !== null) {
+      const dur = Number(audio_duration_ms);
+      if (isNaN(dur) || dur < 0 || dur > 300_000) {
+        return next(createHttpError(400, "Invalid audio duration"));
+      }
+    }
+
     // Validate conversation belongs to user if provided
     let convId = conversation_id;
     if (convId) {

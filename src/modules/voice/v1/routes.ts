@@ -1,4 +1,6 @@
-import { Router } from "express";
+import { Router, Request, Response } from "express";
+import path from "path";
+import fs from "fs";
 import multer from "multer";
 import { apiLimiter } from "../../../middlewares/apiRateLimit";
 import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
@@ -21,7 +23,6 @@ const upload = multer({
     fileSize: 10 * 1024 * 1024, // 10 MB max audio file
   },
   fileFilter: (_req, file, cb) => {
-    // Accept common audio MIME types
     const allowedMimes = [
       "audio/wav",
       "audio/wave",
@@ -42,8 +43,11 @@ const upload = multer({
   },
 });
 
-// POST /api/v1/voice/register — register voiceprint + passphrase
-// Expects multipart form: audio1 (file), audio2? (file), audio3? (file) + passphrase (text)
+// Voice notes upload directory
+const VOICE_NOTES_DIR = path.resolve(__dirname, "../../../uploads/voice-notes");
+
+// ── Existing endpoints ──
+
 voiceRouter.post(
   "/register",
   jwtTokenVerifier,
@@ -55,7 +59,6 @@ voiceRouter.post(
   registerVoice
 );
 
-// POST /api/v1/voice/register-calibration
 voiceRouter.post(
   "/register-calibration",
   apiLimiter,
@@ -73,7 +76,6 @@ voiceRouter.post(
   registerCalibration
 );
 
-// POST /api/v1/voice/finalize-registration
 voiceRouter.post(
   "/finalize-registration",
   apiLimiter,
@@ -88,8 +90,6 @@ voiceRouter.post(
   finalizeRegistration
 );
 
-// POST /api/v1/voice/verify — verify voice against stored embedding
-// Expects multipart form: audio (file)
 voiceRouter.post(
   "/verify",
   apiLimiter,
@@ -98,19 +98,11 @@ voiceRouter.post(
   verifyVoice
 );
 
-// DELETE /api/v1/voice/reset — delete stored voiceprint
 voiceRouter.delete("/reset", jwtTokenVerifier, resetVoice);
-
-// POST /api/v1/voice/toggle-lock — enable or disable voice verification
 voiceRouter.post("/toggle-lock", jwtTokenVerifier, toggleVoiceLock);
-
-// GET /api/v1/voice/history — get last 20 voice verification attempts
 voiceRouter.get("/history", jwtTokenVerifier, getVoiceHistory);
-
-// PATCH /api/v1/voice/passphrase — update voice passphrase text
 voiceRouter.patch("/passphrase", jwtTokenVerifier, changePassphrase);
 
-// POST /api/v1/voice/stt — transcribe audio for voice chat always-listening mode
 voiceRouter.post(
   "/stt",
   jwtTokenVerifier,
@@ -118,12 +110,47 @@ voiceRouter.post(
   transcribeAudio
 );
 
+// ── Voice note endpoints ──
+
 // POST /api/v1/voice/note — upload voice note, transcribe, return metadata
 voiceRouter.post(
   "/note",
+  apiLimiter,
   jwtTokenVerifier,
   upload.single("audio"),
   saveVoiceNote
 );
+
+// GET /api/v1/voice/note/file/:filename — serve voice note audio files (authenticated)
+voiceRouter.get("/note/file/:filename", jwtTokenVerifier, (req: Request, res: Response) => {
+  const filename = String(req.params.filename || "");
+  const userId = req.userId as number | undefined;
+
+  // Strict path traversal guard: only allow alphanumeric, hyphens, underscores, dots
+  if (!/^vn_\d+_\d+\.wav$/.test(filename)) {
+    res.status(400).json({ success: false, error: "Invalid filename format" });
+    return;
+  }
+
+  const filePath = path.join(VOICE_NOTES_DIR, filename);
+
+  // Check file exists before sending
+  if (!fs.existsSync(filePath)) {
+    res.status(404).json({ success: false, error: "Voice note not found" });
+    return;
+  }
+
+  // Verify the file belongs to the requesting user (filename contains userId)
+  const parts = filename.split("_");
+  const fileUserId = parseInt(parts[1] || "0", 10);
+  if (!userId || fileUserId !== userId) {
+    res.status(403).json({ success: false, error: "Access denied" });
+    return;
+  }
+
+  res.setHeader("Content-Type", "audio/wav");
+  res.setHeader("Accept-Ranges", "bytes");
+  res.sendFile(filePath);
+});
 
 export default voiceRouter;

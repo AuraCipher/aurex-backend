@@ -7,7 +7,7 @@ import routes from "./routes";
 import globalErrorHandler from "./middlewares/globalErrorHandler";
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 
 // ── DEVELOPMENT LOGGING (strict allowlist: development only) ──────────────
 const isDevEnv = process.env.NODE_ENV === "development";

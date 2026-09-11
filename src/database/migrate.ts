@@ -47,6 +47,7 @@ import * as migration038 from './migrations/038_username_case_insensitive_unique
 import * as migration039 from './migrations/039_phase_d_risk_scoring';
 import * as migration040 from './migrations/040_phone_intelligence_cache';
 import * as migration041 from './migrations/041_user_activity_log';
+import * as migration042 from './migrations/042_voice_note_columns';
 import * as mergedSchema from './migrations/B_migration/migrations_001_to_025';
 
 // Define the name for the merged migration to match the production logic
@@ -79,6 +80,7 @@ const migrations = isProduction
       migration039,
       migration040,
       migration041,
+      migration042,
     ]
   : [
       // Dev/existing install: all individual files then 026+
@@ -123,6 +125,7 @@ const migrations = isProduction
       migration039,
       migration040,
       migration041,
+      migration042,
     ];
 
 async function runMigrations() {

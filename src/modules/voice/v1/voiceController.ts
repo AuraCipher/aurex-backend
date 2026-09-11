@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from "express";
+import fs from "fs";
+import path from "path";
 import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
 import { mtlsFetch } from "../../../shared/mtls/httpClient";
@@ -608,6 +610,8 @@ const transcribeAudio = async (
 };
 
 // ── POST /api/v1/voice/note — upload voice note, transcribe, return metadata ──
+const VOICE_NOTES_DIR = path.resolve(__dirname, "../../../uploads/voice-notes");
+
 const saveVoiceNote = async (
   req: Request,
   res: Response,
@@ -623,13 +627,35 @@ const saveVoiceNote = async (
 
     const durationMs = parseInt(req.body.duration_ms || "0", 10);
 
+    // Reject recordings shorter than 1 second
+    if (durationMs < 1000) {
+      return next(createHttpError(400, "Recording too short (minimum 1 second)"));
+    }
+
+    // Reject recordings longer than 5 minutes
+    if (durationMs > 300_000) {
+      return next(createHttpError(400, "Recording too long (maximum 5 minutes)"));
+    }
+
+    // Create upload directory if it doesn't exist
+    if (!fs.existsSync(VOICE_NOTES_DIR)) {
+      fs.mkdirSync(VOICE_NOTES_DIR, { recursive: true });
+    }
+
+    // Save audio to disk
+    const filename = `vn_${userId}_${Date.now()}.wav`;
+    const filePath = path.join(VOICE_NOTES_DIR, filename);
+    fs.writeFileSync(filePath, file.buffer);
+
+    const audioUrl = `/api/v1/voice/note/file/${filename}`;
+
     // Forward to FastAPI /voice/stt for transcription
     const form = new FormData();
     const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
     form.append("audio", audioBlob, file.originalname || "voice_note.wav");
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    const timeout = setTimeout(() => controller.abort(), 30_000);
 
     let transcription = "";
 
@@ -652,19 +678,35 @@ const saveVoiceNote = async (
     } catch (fetchError: unknown) {
       clearTimeout(timeout);
       if (fetchError instanceof Error && fetchError.name === "AbortError") {
-        return next(createHttpError(503, "STT service timeout"));
+        // STT failed but audio is saved — return partial result
+        res.status(200).json({
+          success: true,
+          transcription: "",
+          audio_url: audioUrl,
+          duration_ms: durationMs,
+          mime_type: file.mimetype || "audio/wav",
+          size_bytes: file.size,
+          stt_error: "Transcription timeout",
+        });
+        return;
       }
-      return next(createHttpError(503, "STT service unavailable"));
+      // STT unavailable — return partial result
+      res.status(200).json({
+        success: true,
+        transcription: "",
+        audio_url: audioUrl,
+        duration_ms: durationMs,
+        mime_type: file.mimetype || "audio/wav",
+        size_bytes: file.size,
+        stt_error: "Transcription service unavailable",
+      });
+      return;
     }
-
-    // Store audio bytes as base64 data URL for now (lightweight, no disk I/O).
-    // Future: upload to S3/CDN and return a URL.
-    const audioBase64 = `data:${file.mimetype || "audio/wav"};base64,${file.buffer.toString("base64")}`;
 
     res.status(200).json({
       success: true,
       transcription,
-      audio_url: audioBase64,
+      audio_url: audioUrl,
       duration_ms: durationMs,
       mime_type: file.mimetype || "audio/wav",
       size_bytes: file.size,
