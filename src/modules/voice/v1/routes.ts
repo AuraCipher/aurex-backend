@@ -1,9 +1,12 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import path from "path";
 import fs from "fs";
+import os from "os";
 import multer from "multer";
+import crypto from "crypto";
 import { apiLimiter } from "../../../middlewares/apiRateLimit";
 import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
+import { getStorage } from "../../../storage";
 import { registerCalibration, finalizeRegistration, registerVoice,
   verifyVoice,
   resetVoice,
@@ -16,11 +19,21 @@ import { registerCalibration, finalizeRegistration, registerVoice,
 
 const voiceRouter = Router();
 
-// Multer config — store audio in memory buffer for forwarding to FastAPI
+// Multer config — diskStorage for streaming (no RAM hold for large files)
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      const tmpDir = path.join(os.tmpdir(), "aurex-uploads");
+      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+      cb(null, tmpDir);
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname) || ".wav";
+      cb(null, `${crypto.randomUUID()}${ext}`);
+    },
+  }),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10 MB max audio file
+    fileSize: 50 * 1024 * 1024, // 50 MB max audio file
   },
   fileFilter: (_req, file, cb) => {
     const allowedMimes = [
@@ -43,8 +56,12 @@ const upload = multer({
   },
 });
 
-// Voice notes upload directory
-const VOICE_NOTES_DIR = path.resolve(__dirname, "../../../uploads/voice-notes");
+// Cleanup multer temp files after response is sent
+function cleanupTempFile(filePath: string) {
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch { /* ignore */ }
+}
 
 // ── Existing endpoints ──
 
@@ -118,39 +135,50 @@ voiceRouter.post(
   apiLimiter,
   jwtTokenVerifier,
   upload.single("audio"),
-  saveVoiceNote
+  (req: Request, res: Response, next: NextFunction) => {
+    // Cleanup temp file after handler completes
+    res.on("finish", () => {
+      if (req.file) cleanupTempFile(req.file.path);
+    });
+    saveVoiceNote(req, res, next);
+  }
 );
 
-// GET /api/v1/voice/note/file/:filename — serve voice note audio files (authenticated)
-voiceRouter.get("/note/file/:filename", jwtTokenVerifier, (req: Request, res: Response) => {
-  const filename = String(req.params.filename || "");
-  const userId = req.userId as number | undefined;
+// GET /api/v1/voice/note/file/:key... — serve voice note audio files (authenticated)
+// Accepts storage keys like "v1/voice/42/abc123.wav" or just "abc123.wav"
+voiceRouter.get("/note/file/*", jwtTokenVerifier, async (req: Request, res: Response) => {
+  const storageKey = decodeURIComponent(req.path.replace("/note/file/", ""));
 
-  // Strict path traversal guard: only allow alphanumeric, hyphens, underscores, dots
-  if (!/^vn_\d+_\d+\.wav$/.test(filename)) {
-    res.status(400).json({ success: false, error: "Invalid filename format" });
+  // Strict validation: must match v1/voice/{userId}/{uuid}.wav pattern
+  if (!storageKey || !/^v1\/voice\/\d+\/[\w-]+\.wav$/.test(storageKey)) {
+    res.status(400).json({ success: false, error: "Invalid storage key format" });
     return;
   }
 
-  const filePath = path.join(VOICE_NOTES_DIR, filename);
-
-  // Check file exists before sending
-  if (!fs.existsSync(filePath)) {
-    res.status(404).json({ success: false, error: "Voice note not found" });
-    return;
-  }
-
-  // Verify the file belongs to the requesting user (filename contains userId)
-  const parts = filename.split("_");
-  const fileUserId = parseInt(parts[1] || "0", 10);
-  if (!userId || fileUserId !== userId) {
+  // Verify the file belongs to the requesting user
+  const parts = storageKey.split("/");
+  const fileUserId = parseInt(parts[2] || "0", 10);
+  if (!req.userId || fileUserId !== req.userId) {
     res.status(403).json({ success: false, error: "Access denied" });
     return;
   }
 
-  res.setHeader("Content-Type", "audio/wav");
-  res.setHeader("Accept-Ranges", "bytes");
-  res.sendFile(filePath);
+  try {
+    const storage = getStorage();
+
+    // Check file exists
+    if (!(await storage.exists(storageKey))) {
+      res.status(404).json({ success: false, error: "Voice note not found" });
+      return;
+    }
+
+    // For local storage: serve directly (Express static handles it)
+    // For S3/B2: redirect to presigned URL
+    const url = await storage.url(storageKey);
+    res.redirect(url);
+  } catch (error) {
+    res.status(500).json({ success: false, error: "Failed to serve voice note" });
+  }
 });
 
 export default voiceRouter;

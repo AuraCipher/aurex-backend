@@ -2,12 +2,24 @@ import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import path from "path";
 import { config } from "./shared/config/config";
+import { storageConfig } from "./config/storage";
 import routes from "./routes";
 import globalErrorHandler from "./middlewares/globalErrorHandler";
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '500kb' }));
+
+// ── Static file serving for local storage (dev only) ──────────────────────
+if (storageConfig.provider === 'local') {
+  const localPath = path.resolve(storageConfig.local.path);
+  app.use('/files', express.static(localPath, {
+    index: false,
+    immutable: true,
+    maxAge: '1h',
+  }));
+}
 
 // ── DEVELOPMENT LOGGING (strict allowlist: development only) ──────────────
 const isDevEnv = process.env.NODE_ENV === "development";

@@ -1,11 +1,13 @@
 import { Request, Response, NextFunction } from "express";
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 import { pool } from "../../../shared/db/pool";
 import { config } from "../../../shared/config/config";
 import { mtlsFetch } from "../../../shared/mtls/httpClient";
 import createHttpError from "http-errors";
 import { logEvent } from "../../../shared/activity-log/service";
+import { getStorage } from "../../../storage";
 
 // ── POST /api/v1/voice/register — register voice embedding + passphrase ──
 // Expects multipart: audio file + passphrase text
@@ -610,7 +612,6 @@ const transcribeAudio = async (
 };
 
 // ── POST /api/v1/voice/note — upload voice note, transcribe, return metadata ──
-const VOICE_NOTES_DIR = path.resolve(__dirname, "../../../uploads/voice-notes");
 
 const saveVoiceNote = async (
   req: Request,
@@ -637,17 +638,13 @@ const saveVoiceNote = async (
       return next(createHttpError(400, "Recording too long (maximum 5 minutes)"));
     }
 
-    // Create upload directory if it doesn't exist
-    if (!fs.existsSync(VOICE_NOTES_DIR)) {
-      fs.mkdirSync(VOICE_NOTES_DIR, { recursive: true });
-    }
+    // Generate storage key: v1/voice/{userId}/{uuid}.wav
+    const uuid = crypto.randomUUID();
+    const storageKey = `v1/voice/${userId}/${uuid}.wav`;
 
-    // Save audio to disk
-    const filename = `vn_${userId}_${Date.now()}.wav`;
-    const filePath = path.join(VOICE_NOTES_DIR, filename);
-    fs.writeFileSync(filePath, file.buffer);
-
-    const audioUrl = `/api/v1/voice/note/file/${filename}`;
+    // Store via abstraction layer
+    const storage = getStorage();
+    await storage.put(storageKey, file.buffer, file.mimetype || "audio/wav");
 
     // Forward to FastAPI /voice/stt for transcription
     const form = new FormData();
@@ -682,7 +679,7 @@ const saveVoiceNote = async (
         res.status(200).json({
           success: true,
           transcription: "",
-          audio_url: audioUrl,
+          audio_url: storageKey,
           duration_ms: durationMs,
           mime_type: file.mimetype || "audio/wav",
           size_bytes: file.size,
@@ -694,7 +691,7 @@ const saveVoiceNote = async (
       res.status(200).json({
         success: true,
         transcription: "",
-        audio_url: audioUrl,
+        audio_url: storageKey,
         duration_ms: durationMs,
         mime_type: file.mimetype || "audio/wav",
         size_bytes: file.size,
@@ -706,7 +703,7 @@ const saveVoiceNote = async (
     res.status(200).json({
       success: true,
       transcription,
-      audio_url: audioUrl,
+      audio_url: storageKey,
       duration_ms: durationMs,
       mime_type: file.mimetype || "audio/wav",
       size_bytes: file.size,

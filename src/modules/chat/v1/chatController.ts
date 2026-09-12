@@ -40,8 +40,8 @@ const sendMessage = async (
       return next(createHttpError(400, "Message too long"));
     }
 
-    // Validate audio_url format if provided (must match our upload pattern)
-    if (audio_url && !/^\/api\/v1\/voice\/note\/file\/vn_\d+_\d+\.wav$/.test(audio_url)) {
+    // Validate audio_url format if provided (must match storage key pattern)
+    if (audio_url && !/^v1\/voice\/\d+\/[\w-]+\.wav$/.test(audio_url)) {
       return next(createHttpError(400, "Invalid audio URL format"));
     }
 
