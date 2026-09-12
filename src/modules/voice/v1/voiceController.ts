@@ -644,11 +644,12 @@ const saveVoiceNote = async (
 
     // Store via abstraction layer
     const storage = getStorage();
-    await storage.put(storageKey, file.buffer, file.mimetype || "audio/wav");
+    const fileData = fs.readFileSync(file.path);
+    await storage.put(storageKey, fileData);
 
     // Forward to FastAPI /voice/stt for transcription
     const form = new FormData();
-    const audioBlob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype || "audio/wav" });
+    const audioBlob = new Blob([new Uint8Array(fileData)], { type: file.mimetype || "audio/wav" });
     form.append("audio", audioBlob, file.originalname || "voice_note.wav");
 
     const controller = new AbortController();
@@ -679,10 +680,15 @@ const saveVoiceNote = async (
         res.status(200).json({
           success: true,
           transcription: "",
+          audioUrl: storageKey,
           audio_url: storageKey,
+          durationMs,
           duration_ms: durationMs,
+          mimeType: file.mimetype || "audio/wav",
           mime_type: file.mimetype || "audio/wav",
+          sizeBytes: file.size,
           size_bytes: file.size,
+          sttError: "Transcription timeout",
           stt_error: "Transcription timeout",
         });
         return;
@@ -691,10 +697,15 @@ const saveVoiceNote = async (
       res.status(200).json({
         success: true,
         transcription: "",
+        audioUrl: storageKey,
         audio_url: storageKey,
+        durationMs,
         duration_ms: durationMs,
+        mimeType: file.mimetype || "audio/wav",
         mime_type: file.mimetype || "audio/wav",
+        sizeBytes: file.size,
         size_bytes: file.size,
+        sttError: "Transcription service unavailable",
         stt_error: "Transcription service unavailable",
       });
       return;
@@ -703,9 +714,13 @@ const saveVoiceNote = async (
     res.status(200).json({
       success: true,
       transcription,
+      audioUrl: storageKey,
       audio_url: storageKey,
+      durationMs,
       duration_ms: durationMs,
+      mimeType: file.mimetype || "audio/wav",
       mime_type: file.mimetype || "audio/wav",
+      sizeBytes: file.size,
       size_bytes: file.size,
     });
   } catch (error) {

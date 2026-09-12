@@ -4,6 +4,7 @@ import fs from "fs";
 import os from "os";
 import multer from "multer";
 import crypto from "crypto";
+import { MulterError } from "multer";
 import { apiLimiter } from "../../../middlewares/apiRateLimit";
 import { jwtTokenVerifier } from "../../auth/v1/signIn/jwtTokenVerifierMiddleware";
 import { getStorage } from "../../../storage";
@@ -47,6 +48,7 @@ const upload = multer({
       "audio/webm",
       "audio/x-m4a",
       "audio/m4a",
+      "application/octet-stream", // Flutter dio sends WAV as octet-stream
     ];
     if (allowedMimes.includes(file.mimetype)) {
       cb(null, true);
@@ -144,20 +146,22 @@ voiceRouter.post(
   }
 );
 
-// GET /api/v1/voice/note/file/:key... — serve voice note audio files (authenticated)
-// Accepts storage keys like "v1/voice/42/abc123.wav" or just "abc123.wav"
-voiceRouter.get("/note/file/*", jwtTokenVerifier, async (req: Request, res: Response) => {
-  const storageKey = decodeURIComponent(req.path.replace("/note/file/", ""));
+// GET /api/v1/voice/note/file/:userId/:filename — serve voice note audio files
+voiceRouter.get("/note/file/:userId/:filename", jwtTokenVerifier, async (req: Request, res: Response) => {
+  const userId = String(req.params.userId || "");
+  const filename = String(req.params.filename || "");
 
-  // Strict validation: must match v1/voice/{userId}/{uuid}.wav pattern
-  if (!storageKey || !/^v1\/voice\/\d+\/[\w-]+\.wav$/.test(storageKey)) {
+  // Reconstruct storage key
+  const storageKey = `v1/voice/${userId}/${filename}`;
+
+  // Strict validation
+  if (!/^v1\/voice\/\d+\/[\w-]+\.wav$/.test(storageKey)) {
     res.status(400).json({ success: false, error: "Invalid storage key format" });
     return;
   }
 
   // Verify the file belongs to the requesting user
-  const parts = storageKey.split("/");
-  const fileUserId = parseInt(parts[2] || "0", 10);
+  const fileUserId = parseInt(userId, 10);
   if (!req.userId || fileUserId !== req.userId) {
     res.status(403).json({ success: false, error: "Access denied" });
     return;
@@ -166,19 +170,33 @@ voiceRouter.get("/note/file/*", jwtTokenVerifier, async (req: Request, res: Resp
   try {
     const storage = getStorage();
 
-    // Check file exists
     if (!(await storage.exists(storageKey))) {
       res.status(404).json({ success: false, error: "Voice note not found" });
       return;
     }
 
-    // For local storage: serve directly (Express static handles it)
-    // For S3/B2: redirect to presigned URL
     const url = await storage.url(storageKey);
     res.redirect(url);
   } catch (error) {
     res.status(500).json({ success: false, error: "Failed to serve voice note" });
   }
+});
+
+// Multer error handler — returns 400 instead of default 500
+voiceRouter.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof MulterError) {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      res.status(400).json({ success: false, message: "File too large. Maximum size is 50MB." });
+      return;
+    }
+    res.status(400).json({ success: false, message: `Upload error: ${err.message}` });
+    return;
+  }
+  if (err.message && err.message.startsWith("Unsupported audio format")) {
+    res.status(400).json({ success: false, message: err.message });
+    return;
+  }
+  next(err);
 });
 
 export default voiceRouter;
