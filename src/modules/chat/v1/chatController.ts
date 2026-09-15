@@ -137,11 +137,12 @@ const sendMessage = async (
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: (message as string).trim(),
+          audio_transcription: audio_transcription || null,
           conversation_history: history,
           user_facts: userFacts,
           user_id: userId,
           conversation_id: convId,
-          token,  // forwarded so tool_executor can call /vault, /notes, etc.
+          token,
           trace_id: traceId,
           session_token: sessionToken.token,
         }),
