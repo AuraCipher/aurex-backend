@@ -175,8 +175,11 @@ voiceRouter.get("/note/file/:userId/:filename", jwtTokenVerifier, async (req: Re
       return;
     }
 
-    const url = await storage.url(storageKey);
-    res.redirect(url);
+    // Stream the file directly instead of redirecting (redirect strips auth headers)
+    const stream = await storage.get(storageKey);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    stream.pipe(res);
   } catch (error) {
     res.status(500).json({ success: false, error: "Failed to serve voice note" });
   }
