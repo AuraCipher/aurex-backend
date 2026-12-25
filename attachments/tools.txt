@@ -1,0 +1,367 @@
+# AUREX TOOL REGISTRY — FINALIZED LIST
+# ============================================================
+# Philosophy: SELF-HOSTED FIRST. Embed logic, don't proxy to external services.
+# Architecture: Python FastAPI (ai-service) + Tool Registry pattern
+# Each tool = Python module in tools/[category]/[tool_name].py
+# Registered in tools/tool_executor.py → TOOL_REGISTRY
+# Exposed to Groq via AUREX_TOOLS in chat/engine.py
+# ============================================================
+
+# ─── CATEGORY: VAULT (Passwords, Secrets, 2FA, SSH Keys) ───
+# Core: Extend existing `passwords` + `vaults` tables
+# Self-hosted embed: Vaultwarden core library (Rust) → not easily embeddable in Python
+# Approach: Keep own schema, add TOTP/SSH/Passkey fields. Optional: Vaultwarden as separate Docker for sync.
+# Tools (already in AUREX_TOOLS):
+# - get_vaults, create_vault, update_vault, delete_vault
+# - get_vault_passwords, get_password_detail
+# - create_password, update_password, delete_password
+# - move_password_to_folder, move_password_to_vault, copy_password
+# - move_passwords_to_folder, move_passwords_to_vault, move_passwords_to_category
+# - copy_passwords_to_folder, copy_passwords_to_vault, copy_passwords_to_category
+# - delete_password, delete_vault
+# NEW (to add):
+# - create_totp_secret, verify_totp, generate_totp_code
+# - create_ssh_key, get_ssh_public_key
+# - create_passkey, verify_passkey
+# - sync_with_vaultwarden (optional, if user configures)
+
+
+# ─── CATEGORY: NOTES & KNOWLEDGE ───
+# Core: Extend existing `notes` table + add pgvector embeddings
+# Self-hosted embed candidates:
+#   - TriliumNext Notes (Node.js) — hard to embed in Python
+#   - SiYuan (Go/TypeScript) — hard to embed
+#   - Logseq (ClojureScript) — hard to embed
+#   - AppFlowy (Rust/Dart) — hard to embed
+#   - **Best approach**: Build on your schema. Add:
+#       - embedding vector(384) for semantic search
+#       - links JSONB[] for [[wikilinks]]
+#       - backlinks materialized view
+#       - is_task, due_date, recurrence_rule, completed_at
+#       - project_id for grouping
+# Tools (already in AUREX_TOOLS):
+# - get_notes
+# - create_note, update_note, pin_note, delete_note
+# - move_note, copy_note
+# - move_notes_to_folder, move_notes_to_category
+# - copy_notes_to_folder, copy_notes_to_category
+# - delete_notes_by_folder, delete_notes_folder, delete_notes_category
+# - rename_notes_folder, rename_notes_category
+# NEW (to add):
+# - search_notes_semantic (pgvector similarity)
+# - get_note_graph (links/backlinks)
+# - create_task_note, complete_task, get_due_tasks
+# - link_notes, unlink_notes
+
+
+# ─── CATEGORY: FOLDERS & CATEGORIES ───
+# Core: `vault_folders`, `vault_categories`, notes folder/category fields
+# Tools (already in AUREX_TOOLS):
+# - list_folders, create_folder, rename_folder, delete_folder
+# - list_categories, create_category, rename_category, delete_category
+# NEW (to add):
+# - get_folder_tree, get_category_tree
+
+
+# ─── CATEGORY: CALENDAR & EVENTS (CalDAV) ───
+# Core: New `events` table + CalDAV endpoint in backend
+# Self-hosted embed: **Radicale** (Python!) — can run embedded or as library
+#   - Radicale is pure Python CalDAV/CardDAV server
+#   - Can import `radicale` and use its storage layer directly
+#   - Or run as subprocess on localhost:5232 (internal only)
+# Tools (to add):
+# - create_event, get_events, update_event, delete_event
+# - get_events_range (CalDAV REPORT)
+# - create_calendar, list_calendars
+# - sync_caldav (push/pull from phone/Thunderbird)
+
+
+# ─── CATEGORY: EMAIL (IMAP/SMTP) ───
+# Core: No separate server needed. Use Python `imaplib` + `smtplib` directly
+# Self-hosted embed: Native Python stdlib — no external dependency
+# Tools (to add):
+# - send_email (SMTP)
+# - get_emails (IMAP search/fetch)
+# - search_emails (IMAP SEARCH)
+# - get_email_thread
+# - create_email_alias (if using own mail server)
+
+
+# ─── CATEGORY: LOCAL AI / LLM (Phase 4) ───
+# Core: Swap Groq → LocalAI/Ollama. Same tool-calling interface.
+# Self-hosted embed:
+#   - **LocalAI** (Go) — OpenAI-compatible API, runs as separate process
+#   - **Ollama** (Go) — Model server, REST API
+#   - **llama.cpp / whisper.cpp** — Can be called via subprocess or Python bindings
+#   - **faster-whisper** (Python/CTranslate2) — **Direct import!** `from faster_whisper import WhisperModel`
+#   - **piper** (Python/ONNX) — **Direct import!** `from piper import PiperVoice`
+#   - **openWakeWord** (Python/ONNX) — **Direct import!** `from openwakeword import Model`
+# Tools (to add/modify):
+# - chat_local (replaces Groq call, same signature)
+# - stt_local (faster-whisper direct)
+# - tts_local (piper direct)
+# - wake_word_detect (openWakeWord direct)
+
+
+# ─── CATEGORY: WEB SEARCH / FETCH ───
+# Core: Deploy SearXNG (Docker) on same host → call its API internally
+# Self-hosted embed: SearXNG is Python but runs as web app. Best: HTTP to localhost:8888
+# Tools (to add):
+# - web_search (POST to SearXNG /search?q=...&format=json)
+# - fetch_url (httpx GET, readability extraction)
+# - summarize_url (fetch + local LLM summary)
+
+
+# ─── CATEGORY: APP CONTROL (Android) ───
+# Core: Flutter Platform Channel → Android Intent/AccessibilityService
+# Backend tool: `execute_app_command` → returns `directive: {type: "PLATFORM_INTENT", ...}`
+# Flutter handles execution. Backend only validates app/package.
+# Tools (already in AUREX_TOOLS):
+# - execute_app_command
+# - list_supported_apps
+# NEW (to add):
+# - install_app (via ADB/Play Store intent)
+# - grant_permission (via Settings intent)
+
+
+# ─── CATEGORY: FILE STORAGE / SYNC ───
+# Core: MinIO (S3 API) on same host. Flutter → presigned URL → upload.
+# Self-hosted embed: MinIO is Go binary. Run as Docker/sidecar.
+# Tools (to add):
+# - get_upload_url (presigned PUT)
+# - get_download_url (presigned GET)
+# - list_files, delete_file
+# - sync_folder (Syncthing CLI if needed)
+
+
+# ─── CATEGORY: TASKS & PROJECTS (ThinkBox / Life Plan) ───
+# Core: Extended `notes` table (is_task, due_date, project_id, recurrence)
+# Tools (to add):
+# - create_project, get_projects, update_project
+# - create_task, get_tasks (filter: due, project, status)
+# - complete_task, reschedule_task
+# - get_habit_streak, create_habit
+# - generate_study_plan (Germany scholarship), generate_board_exam_plan
+
+
+# ─── CATEGORY: SYSTEM / DEVICE ───
+# Core: Flutter Platform Channel → Android APIs
+# Tools (to add):
+# - get_device_info (battery, storage, network)
+# - toggle_wifi, toggle_bluetooth, toggle_flashlight
+# - get_location (if permission)
+# - send_sms, make_call (intent)
+# - take_screenshot, record_screen
+
+
+# ============================================================
+# EMBEDDING OPEN-SOURCE LOGIC: HOW-TO GUIDE
+# ============================================================
+#
+# Q: "Can I extract main code from open-source projects and add to tool folder
+#    instead of deploying separate server?"
+#
+# A: YES — but depends on the project's architecture.
+#
+# ────────────────────────────────────────────────────────────
+# PATTERN 1: LIBRARY-FIRST PROJECTS (Easiest — direct import)
+# ────────────────────────────────────────────────────────────
+# These projects expose core logic as importable Python modules:
+#
+#   • faster-whisper (STT)       → from faster_whisper import WhisperModel
+#   • piper (TTS)                → from piper import PiperVoice
+#   • openWakeWord (wake word)   → from openwakeword import Model
+#   • Radicale (CalDAV)          → from radicale import storage, application
+#   • icalendar (iCal parsing)   → import icalendar
+#   • vobject (vCard)            → import vobject
+#   • python-totp / pyotp        → import pyotp
+#   • cryptography (ssh keys)    → from cryptography.hazmat.primitives import serialization
+#   • sqlalchemy / pgvector      → direct DB operations
+#
+# Action: pip install → import in your tool module.
+#
+# ────────────────────────────────────────────────────────────
+# PATTERN 2: CLEAN ARCHITECTURE — CORE + API SEPARATED (Moderate)
+# ────────────────────────────────────────────────────────────
+# Projects with clear `core/`, `domain/`, `services/` layers:
+#
+#   • Paperless-ngx (Python/Django) — document processing pipeline
+#   • Immich (Node/TypeScript) — hard to embed in Python
+#   • Jellyfin (C#) — hard
+#   • Nextcloud (PHP) — hard
+#   • **Vaultwarden (Rust)** — hard to call from Python
+#
+# Action for Python projects (Paperless-ngx):
+#   1. Copy `src/paperless/` → `ai-service/tools/document/paperless_core/`
+#   2. Remove Django dependency (replace ORM with your SQLAlchemy/asyncpg)
+#   3. Extract `DocumentProcessor`, `OCREngine`, `Classifier` classes
+#   4. Call directly: `processor.consume_file(path)`
+#
+# ────────────────────────────────────────────────────────────
+# PATTERN 3: MONOLITHIC APPS (Hard — run as sidecar/subprocess)
+# ────────────────────────────────────────────────────────────
+# Most self-hosted apps: Vaultwarden, Immich, Jellyfin, Nextcloud, etc.
+#
+# Options:
+#   A) Run as Docker on same host → call via HTTP (localhost:port)
+#      - Pros: Zero code changes, always up-to-date
+#      - Cons: Extra process, HTTP overhead, separate config
+#
+#   B) Extract business logic → vendor in your repo
+#      - Pros: Single process, direct function calls, no network
+#      - Cons: Maintenance burden, licensing (AGPL → your code must be open)
+#      - Only works if license permits and architecture allows
+#
+#   C) Use official SDK/API client → talk to local instance
+#      - e.g., `bitwarden-sdk` → talks to Vaultwarden on localhost:8000
+#
+# ────────────────────────────────────────────────────────────
+# RECOMMENDED HYBRID FOR AUREX
+# ────────────────────────────────────────────────────────────
+#
+# | Capability          | Approach                                    | Why                                    |
+# |---------------------|---------------------------------------------|----------------------------------------|
+# | STT (Whisper)       | **Pattern 1** — `faster-whisper` import     | Pure Python, fast, no server           |
+# | TTS (Piper)         | **Pattern 1** — `piper` import              | Pure Python/ONNX, offline              |
+# | Wake Word           | **Pattern 1** — `openWakeWord` import       | Pure Python/ONNX, on-device            |
+# | CalDAV/CardDAV      | **Pattern 1** — `radicale` library embed    | Pure Python, your DB                   |
+# | Password Vault      | **Your schema** + optional Vaultwarden sync | You own data; sync if user wants       |
+# | Notes/Tasks         | **Your schema** + pgvector                  | Full control, AI-native                |
+# | Email               | **Pattern 1** — `imaplib`/`smtplib` stdlib  | No external server needed              |
+# | Web Search          | **Pattern 3** — SearXNG Docker (localhost)  | Complex, maintained by community       |
+# | File Storage        | **Pattern 3** — MinIO Docker (localhost)    | S3 API, battle-tested                  |
+# | Photo/Video Backup  | **Pattern 3** — Immich Docker               | AI tagging, face rec, mobile app       |
+# | Document OCR        | **Pattern 3** — Paperless-ngx Docker        | Best-in-class, complex pipeline        |
+# | App Control         | **Flutter Platform Channel** (native)       | Must run on device                     |
+#
+# ────────────────────────────────────────────────────────────
+# HOW TO VENDOR A PYTHON PROJECT (Pattern 2 example)
+# ────────────────────────────────────────────────────────────
+#
+# Example: Embed Paperless-ngx document consumption logic
+#
+# 1. Create tool folder:
+#    ai-service/tools/document/paperless_embed/
+#    ├── __init__.py
+#    ├── consume.py          # Your wrapper
+#    └── vendor/             # Copied from Paperless source
+#        ├── document_processor.py
+#        ├── ocr.py
+#        ├── classifier.py
+#        └── models.py       # Strip Django ORM → use your SQL
+#
+# 2. In consume.py:
+#    from .vendor.document_processor import DocumentProcessor
+#    from .vendor.ocr import OCREngine
+#    from .vendor.classifier import Classifier
+#
+#    async def consume_document(file_path: str, user_id: int):
+#        processor = DocumentProcessor(ocr_engine=OCREngine(), classifier=Classifier())
+#        result = await processor.process(file_path)
+#        # Save to YOUR notes/documents table
+#        return result
+#
+# 3. Register in tool_executor.py:
+#    from tools.document.paperless_embed.consume import consume_document
+#    TOOL_REGISTRY["consume_document"] = consume_document
+#
+# 4. Add to AUREX_TOOLS in chat/engine.py
+#
+# ⚠️ LICENSE CHECK: Paperless-ngx is GPL-3.0 → your ai-service MUST be open source
+#    (which it is — Aurex is your project). AGPL projects (Immich, Nextcloud) require
+#    source disclosure if you expose over network. Embedding as library = same obligation.
+#
+# ────────────────────────────────────────────────────────────
+# YOUR CURRENT TOOL ARCHITECTURE (Perfect for this)
+# ────────────────────────────────────────────────────────────
+#
+# ai-service/
+#   tools/
+#     __init__.py
+#     tool_executor.py        # TOOL_REGISTRY + execute_tool()
+#     vault/
+#       read.py, create.py, update.py, delete.py
+#       entry_ops.py, bulk_*.py
+#     notes/
+#       read.py, create.py, update.py, delete.py
+#       note_ops.py, bulk_*.py
+#     passwords/ ...
+#     folder/ ...
+#     category/ ...
+#     app_control/
+#       execute.py
+#     # ADD NEW CATEGORIES:
+#     calendar/               # Radicale embed
+#       caldav_tools.py
+#     email/
+#       imap_tools.py
+#       smtp_tools.py
+#     ai_local/
+#       stt.py          # faster-whisper
+#       tts.py          # piper
+#       wake_word.py    # openWakeWord
+#       chat.py         # LocalAI/Ollama client
+#     web/
+#       search.py       # SearXNG client
+#       fetch.py
+#     document/
+#       paperless_embed/  # Vendored if needed
+#       ocr.py
+#     system/
+#       device_info.py
+#
+# Each tool = async function(tool_args: dict, headers: dict, client: httpx.AsyncClient) -> str (JSON)
+# Headers contain Authorization (JWT) + _config{BACKEND_URL}
+# Tool uses client to call BACKEND (Express) for DB operations → your existing pattern
+#
+# For EMBEDDED tools (STT, TTS, CalDAV, OCR):
+#   - They DON'T call backend — they run locally in ai-service process
+#   - They can still use `headers` for user_id, config
+#   - Return JSON directly → no HTTP round-trip to Express
+#
+# This is the key insight: **Tools can be hybrid**
+#   - CRUD tools → call Express backend (your current pattern)
+#   - Compute/ML tools → run locally in ai-service (new pattern)
+#
+# ============================================================
+# IMMEDIATE ACTION ITEMS
+# ============================================================
+#
+# 1. Add pgvector to PostgreSQL:
+#    CREATE EXTENSION vector;
+#    ALTER TABLE notes ADD COLUMN embedding vector(384);
+#    ALTER TABLE user_memory ADD COLUMN embedding vector(384);
+#
+# 2. Deploy sidecars (Docker Compose):
+#    - searxng:8888 (web search)
+#    - minio:9000 (S3 storage)
+#    - radicale:5232 (CalDAV) — or embed in ai-service
+#    - vaultwarden:8000 (optional sync)
+#    - ollama:11434 (local LLM) — or LocalAI:8080
+#    - immich:2283 (photos) — optional
+#    - paperless-ngx:8000 (documents) — optional
+#
+# 3. Create new tool modules in ai-service/tools/
+#    - calendar/caldav_tools.py (embed radicale.storage)
+#    - ai_local/stt.py (faster-whisper)
+#    - ai_local/tts.py (piper)
+#    - ai_local/wake_word.py (openWakeWord)
+#    - web/search.py (httpx → searxng)
+#    - email/imap_tools.py, smtp_tools.py
+#
+# 4. Register in tool_executor.py + add to AUREX_TOOLS in chat/engine.py
+#
+# 5. For Vaultwarden sync: Add `vaultwarden_sync.py` tool (optional, user-enabled)
+#    Uses bitwarden-sdk-python to push/pull to local Vaultwarden instance.
+#
+# ============================================================
+# LICENSE COMPLIANCE CHECKLIST
+# ============================================================
+# • Your code: MIT/Apache-2.0 (you choose)
+# • Embedded GPL-3.0 (Paperless, Radicale): OK — your ai-service is open
+# • Embedded AGPL-3.0 (Immich, Nextcloud): ONLY if you don't expose over network
+#   → If embedded as library in your process = "conveying" = must provide source
+#   → Safer: Run AGPL apps as separate Docker, call via HTTP
+# • MIT/Apache-2.0/BSD (faster-whisper, piper, openWakeWord, pgvector): No restrictions
+#
+# ============================================================
